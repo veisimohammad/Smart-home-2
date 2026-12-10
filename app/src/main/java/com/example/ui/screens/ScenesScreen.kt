@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.NightsStay
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -58,9 +59,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AuthSession
+import com.example.domain.model.ConnectionStatus
 import com.example.domain.model.RelayChannel
 import com.example.domain.model.SceneExecutionProgress
 import com.example.domain.model.SmartScene
+import com.example.domain.model.SceneScheduleConfig
 import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
@@ -71,6 +74,7 @@ import java.util.UUID
 @Composable
 fun ScenesScreen(
     authSession: AuthSession,
+    connectionStatus: ConnectionStatus,
     scenes: List<SmartScene>,
     relays: List<RelayChannel>,
     sceneProgress: SceneExecutionProgress?,
@@ -171,7 +175,7 @@ fun ScenesScreen(
                             if (sceneProgress.failedChannels.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${strings.sceneFailedChannels}: ${sceneProgress.failedChannels.joinToString(", ") { "RELAY_%02d".format(it) }}",
+                                    text = "${strings.sceneFailedChannels}: ${sceneProgress.failedChannels.joinToString(", ") { ch -> relays.firstOrNull { it.channel == ch }?.customName ?: "کانال $ch" }}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = smartColors.error,
                                 )
@@ -225,6 +229,13 @@ fun ScenesScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = smartColors.textSecondary,
                                 )
+                                scene.schedule?.takeIf { it.enabled }?.let { schedule ->
+                                    Text(
+                                        text = "زمان‌بندی: ${schedule.startDate} ساعت ${schedule.startTime}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = smartColors.primaryAccent,
+                                    )
+                                }
                             }
                         }
 
@@ -274,6 +285,7 @@ fun ScenesScreen(
         SceneEditorDialog(
             initial = editingScene,
             relays = relays,
+            canSchedule = !authSession.isOfflinePreview && connectionStatus == ConnectionStatus.CONNECTED,
             onDismiss = {
                 creatingNew = false
                 editingScene = null
@@ -291,6 +303,7 @@ fun ScenesScreen(
 private fun SceneEditorDialog(
     initial: SmartScene?,
     relays: List<RelayChannel>,
+    canSchedule: Boolean,
     onDismiss: () -> Unit,
     onSave: (SmartScene) -> Unit,
 ) {
@@ -302,6 +315,17 @@ private fun SceneEditorDialog(
             (1..16).forEach { ch -> this[ch] = initial?.relayTargets?.get(ch) }
         }
     }
+    val delayTexts = remember {
+        mutableStateMapOf<Int, String>().apply {
+            (1..16).forEach { ch -> this[ch] = initial?.commandDelaysSeconds?.get(ch)?.toString() ?: "0" }
+        }
+    }
+    var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
+    var startDate by remember { mutableStateOf(initial?.schedule?.startDate ?: "") }
+    var startTime by remember { mutableStateOf(initial?.schedule?.startTime ?: "08:00") }
+    var endDate by remember { mutableStateOf(initial?.schedule?.endDate ?: "") }
+    var scheduleDays by remember { mutableStateOf(initial?.schedule?.days?.toSet() ?: setOf(0, 1, 2, 3, 4, 5, 6)) }
+    val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -327,37 +351,107 @@ private fun SceneEditorDialog(
                 )
                 relays.forEach { relay ->
                     val current = targetStates[relay.channel]
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
                             .background(smartColors.switchHousing.copy(alpha = 0.6f))
                             .padding(horizontal = 10.dp, vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Text(
-                            text = "${relay.code} • ${relay.customName}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = smartColors.textPrimary,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            StateChoiceChip(
-                                label = strings.stateOn,
-                                selected = current == true,
-                                color = smartColors.onState,
-                                onClick = { targetStates[relay.channel] = if (current == true) null else true },
+                        Row(
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${relay.customName} • کانال ${relay.channel}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = smartColors.textPrimary,
+                                modifier = Modifier.weight(1f),
                             )
-                            StateChoiceChip(
-                                label = strings.stateOff,
-                                selected = current == false,
-                                color = smartColors.error,
-                                onClick = { targetStates[relay.channel] = if (current == false) null else false },
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                StateChoiceChip(
+                                    label = strings.stateOn,
+                                    selected = current == true,
+                                    color = smartColors.onState,
+                                    onClick = { targetStates[relay.channel] = if (current == true) null else true },
+                                )
+                                StateChoiceChip(
+                                    label = strings.stateOff,
+                                    selected = current == false,
+                                    color = smartColors.error,
+                                    onClick = { targetStates[relay.channel] = if (current == false) null else false },
+                                )
+                            }
+                        }
+                        if (current != null) {
+                            OutlinedTextField(
+                                value = delayTexts[relay.channel] ?: "0",
+                                onValueChange = { delayTexts[relay.channel] = it.filter(Char::isDigit).take(5) },
+                                label = { Text("تاخیر اجرای این فرمان از شروع سناریو (ثانیه)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Text("زمان‌بندی اجرای سناریو", style = MaterialTheme.typography.titleSmall, color = smartColors.primaryAccent)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = scheduleEnabled,
+                        onCheckedChange = { scheduleEnabled = it },
+                        enabled = canSchedule,
+                    )
+                    Text("فعال‌سازی زمان‌بندی")
+                }
+                if (!canSchedule) {
+                    Text(
+                        "برای تعریف یا تغییر زمان‌بندی سناریو باید به سرور متصل باشید. حالت آفلاین فقط برای پیش‌نمایش است.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smartColors.warning,
+                    )
+                }
+                if (scheduleEnabled && canSchedule) {
+                    OutlinedTextField(
+                        value = startDate,
+                        onValueChange = { startDate = it.take(10) },
+                        label = { Text("تاریخ شروع (YYYY-MM-DD)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = startTime,
+                        onValueChange = { startTime = it.take(5) },
+                        label = { Text("ساعت شروع (HH:MM)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = endDate,
+                        onValueChange = { endDate = it.take(10) },
+                        label = { Text("تاریخ پایان (YYYY-MM-DD)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text("روزهای تکرار")
+                    dayLabels.forEachIndexed { index, label ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = index in scheduleDays,
+                                onCheckedChange = { checked ->
+                                    scheduleDays = if (checked) scheduleDays + index else scheduleDays - index
+                                },
+                            )
+                            Text(label)
+                        }
+                    }
+                    Text(
+                        "زمان‌بندی و اجرای فرمان‌ها روی Raspberry Pi انجام می‌شود؛ گوشی لازم نیست روشن بماند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smartColors.textSecondary,
+                    )
                 }
             }
         },
@@ -365,7 +459,17 @@ private fun SceneEditorDialog(
             TextButton(
                 onClick = {
                     val mapped = targetStates.entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
-                    if (name.isNotBlank() && mapped.isNotEmpty()) {
+                    val datePattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+                    val timePattern = Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")
+                    val scheduleForSaveEnabled = scheduleEnabled && canSchedule
+                    val scheduleValid = !scheduleForSaveEnabled || (
+                        datePattern.matches(startDate) &&
+                            datePattern.matches(endDate) &&
+                            timePattern.matches(startTime) &&
+                            endDate >= startDate &&
+                            scheduleDays.isNotEmpty()
+                        )
+                    if (name.isNotBlank() && mapped.isNotEmpty() && scheduleValid) {
                         onSave(
                             SmartScene(
                                 id = initial?.id ?: "scene_${UUID.randomUUID()}",
@@ -373,6 +477,15 @@ private fun SceneEditorDialog(
                                 iconKey = initial?.iconKey ?: "custom",
                                 relayTargets = mapped,
                                 isBuiltIn = initial?.isBuiltIn ?: false,
+                                commandDelaysSeconds = mapped.keys.associateWith { delayTexts[it]?.toIntOrNull()?.coerceIn(0, 86400) ?: 0 },
+                                schedule = if (scheduleForSaveEnabled) SceneScheduleConfig(
+                                    enabled = true,
+                                    startDate = startDate,
+                                    startTime = startTime,
+                                    endDate = endDate,
+                                    days = scheduleDays.sorted(),
+                                    timezoneId = java.util.TimeZone.getDefault().id,
+                                ) else initial?.schedule,
                             )
                         )
                     }
