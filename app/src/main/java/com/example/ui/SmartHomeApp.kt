@@ -104,6 +104,7 @@ fun SmartHomeApp(
     val users by viewModel.users.collectAsStateWithLifecycle()
     val eventLogs by viewModel.eventLogs.collectAsStateWithLifecycle()
     val sceneProgress by viewModel.sceneProgress.collectAsStateWithLifecycle()
+    val relaySchedules by viewModel.relaySchedules.collectAsStateWithLifecycle()
     val connectionStatus by viewModel.connectionStatus.collectAsStateWithLifecycle()
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.operationBannerMessage.collectAsStateWithLifecycle()
@@ -293,7 +294,11 @@ fun SmartHomeApp(
                                             authSession = authSession,
                                             connectionStatus = connectionStatus,
                                             relays = relays,
+                                            relaySchedules = relaySchedules,
                                             languageCode = preferences.language.code,
+                                            onRefreshSchedules = viewModel::refreshRelaySchedules,
+                                            onSaveSchedule = viewModel::saveRelaySchedule,
+                                            onDeleteSchedule = viewModel::deleteRelaySchedule,
                                             onToggleRelay = viewModel::toggleRelay,
                                             onMasterControl = viewModel::setAllRelays,
                                             onUpdateRelayMetadata = viewModel::updateRelayMetadata,
@@ -302,6 +307,7 @@ fun SmartHomeApp(
                                     composable(Routes.SCENES) {
                                         ScenesScreen(
                                             authSession = authSession,
+                                            connectionStatus = connectionStatus,
                                             scenes = scenes,
                                             relays = relays,
                                             sceneProgress = sceneProgress,
