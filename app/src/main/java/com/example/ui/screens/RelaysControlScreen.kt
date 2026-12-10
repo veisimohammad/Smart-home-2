@@ -13,8 +13,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -23,13 +26,20 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.PowerOff
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -44,6 +54,7 @@ import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
 import com.example.domain.model.RelayChannel
 import com.example.domain.model.RelayIconType
+import com.example.domain.model.RelaySchedule
 import com.example.ui.components.ConnectionStatusPill
 import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
@@ -57,7 +68,11 @@ fun RelaysControlScreen(
     authSession: AuthSession,
     connectionStatus: ConnectionStatus,
     relays: List<RelayChannel>,
+    relaySchedules: List<RelaySchedule>,
     languageCode: String,
+    onRefreshSchedules: () -> Unit,
+    onSaveSchedule: (RelaySchedule) -> Unit,
+    onDeleteSchedule: (String) -> Unit,
     onToggleRelay: (Int) -> Unit,
     onMasterControl: (Boolean) -> Unit,
     onUpdateRelayMetadata: (Int, String, RelayIconType) -> Unit,
@@ -66,7 +81,14 @@ fun RelaysControlScreen(
     val strings = LocalAppStrings.current
 
     var editingRelay by remember { mutableStateOf<RelayChannel?>(null) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
     var pendingMasterAction by remember { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(authSession.isOfflinePreview, connectionStatus) {
+        if (!authSession.isOfflinePreview && connectionStatus == ConnectionStatus.CONNECTED) {
+            onRefreshSchedules()
+        }
+    }
 
     BoxWithConstraints(
         modifier = Modifier
@@ -105,7 +127,13 @@ fun RelaysControlScreen(
                             style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                             color = smartColors.textPrimary,
                         )
-                        ConnectionStatusPill(status = connectionStatus)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { showScheduleDialog = true }) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = null)
+                                Text("زمان‌بندی")
+                            }
+                            ConnectionStatusPill(status = connectionStatus)
+                        }
                     }
 
                     Row(
@@ -147,6 +175,17 @@ fun RelaysControlScreen(
                 )
             }
         }
+    }
+
+    if (showScheduleDialog) {
+        RelaySchedulesDialog(
+            schedules = relaySchedules,
+            relays = relays,
+            canEdit = !authSession.isOfflinePreview && connectionStatus == ConnectionStatus.CONNECTED,
+            onDismiss = { showScheduleDialog = false },
+            onSave = onSaveSchedule,
+            onDelete = onDeleteSchedule,
+        )
     }
 
     editingRelay?.let { target ->
@@ -199,7 +238,7 @@ private fun EditRelayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${strings.renameRelayTitle} (${relay.code})") },
+        title = { Text("${strings.renameRelayTitle} • کانال ${relay.channel}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -263,6 +302,143 @@ private fun EditRelayDialog(
             TextButton(onClick = onDismiss) {
                 Text(strings.cancel)
             }
+        },
+    )
+}
+
+
+@Composable
+private fun RelaySchedulesDialog(
+    schedules: List<RelaySchedule>,
+    relays: List<RelayChannel>,
+    canEdit: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (RelaySchedule) -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    var channelText by remember { mutableStateOf("1") }
+    var timeText by remember { mutableStateOf("08:00") }
+    var turnOn by remember { mutableStateOf(true) }
+    var selectedDays by remember { mutableStateOf(setOf(0, 1, 2, 3, 4, 5, 6)) }
+    val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
+    val validChannel = channelText.toIntOrNull()?.takeIf { it in 1..16 }
+    val validTime = Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$").matches(timeText.trim())
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("زمان‌بندی مستقل رله‌ها") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!canEdit) {
+                    Text(
+                        text = "برای مدیریت زمان‌بندی باید به سرور متصل باشید؛ در حالت آفلاین فقط نمایش برنامه فعال است.",
+                        color = LocalSmartHomeColors.current.warning,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (schedules.isEmpty()) {
+                    Text("هنوز زمان‌بندی‌ای از سرور دریافت نشده است.")
+                } else {
+                    schedules.sortedWith(compareBy<RelaySchedule> { it.channel }.thenBy { it.time }).forEach { item ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val relayName = relays.firstOrNull { it.channel == item.channel }?.customName ?: "رله ${item.channel}"
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("$relayName • ${if (item.turnOn) "روشن" else "خاموش"} • ${item.time}")
+                                Text(
+                                    item.days.sorted().joinToString("، ") { dayLabels[it] },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = LocalSmartHomeColors.current.textSecondary,
+                                )
+                            }
+                            Switch(
+                                checked = item.enabled,
+                                onCheckedChange = { enabled ->
+                                    onSave(item.copy(enabled = enabled))
+                                },
+                                enabled = canEdit,
+                            )
+                            IconButton(
+                                onClick = { onDelete(item.scheduleId) },
+                                enabled = canEdit,
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "حذف زمان‌بندی")
+                            }
+                        }
+                    }
+                }
+                Text("افزودن زمان‌بندی", style = MaterialTheme.typography.titleSmall)
+                OutlinedTextField(
+                    value = channelText,
+                    onValueChange = { channelText = it.filter(Char::isDigit).take(2) },
+                    label = { Text("شماره کانال (۱ تا ۱۶)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canEdit,
+                )
+                OutlinedTextField(
+                    value = timeText,
+                    onValueChange = { timeText = it.take(5) },
+                    label = { Text("ساعت اجرا (مثلاً 08:30)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = canEdit,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    RadioButton(selected = turnOn, onClick = { turnOn = true }, enabled = canEdit)
+                    Text("روشن")
+                    RadioButton(selected = !turnOn, onClick = { turnOn = false }, enabled = canEdit)
+                    Text("خاموش")
+                }
+                Text("روزهای تکرار")
+                dayLabels.forEachIndexed { index, label ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(
+                            checked = index in selectedDays,
+                            onCheckedChange = { checked ->
+                                selectedDays = if (checked) selectedDays + index else selectedDays - index
+                            },
+                            enabled = canEdit,
+                        )
+                        Text(label)
+                    }
+                }
+                Text(
+                    text = "هر زمان‌بندی یک فرمان مستقل روشن یا خاموش دارد. اجرا حتی با بسته بودن برنامه، توسط Raspberry Pi انجام می‌شود.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = LocalSmartHomeColors.current.textSecondary,
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canEdit && validChannel != null && validTime && selectedDays.isNotEmpty(),
+                onClick = {
+                    onSave(
+                        RelaySchedule(
+                            scheduleId = "relay_schedule_${java.util.UUID.randomUUID()}",
+                            channel = validChannel!!,
+                            turnOn = turnOn,
+                            time = "%02d:%02d".format(
+                                timeText.trim().substringBefore(":").toInt(),
+                                timeText.trim().substringAfter(":").toInt(),
+                            ),
+                            days = selectedDays.sorted(),
+                        )
+                    )
+                },
+            ) { Text("ذخیره") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("بستن") }
         },
     )
 }
