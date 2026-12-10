@@ -18,6 +18,8 @@ data class SceneEntity(
     val relayTargetsJson: String,
     val isBuiltIn: Boolean,
     val updatedAt: Long,
+    @androidx.room.ColumnInfo(defaultValue = "'{}'") val commandDelaysJson: String = "{}",
+    @androidx.room.ColumnInfo(defaultValue = "'{}'") val scheduleJson: String = "{}",
 )
 
 @Entity(tableName = "event_logs")
