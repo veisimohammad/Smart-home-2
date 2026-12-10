@@ -1,0 +1,1117 @@
+package com.example.data.repository
+
+import com.example.data.local.db.EventLogDao
+import com.example.data.local.db.EventLogEntity
+import com.example.data.local.db.RelayMetadataDao
+import com.example.data.local.db.RelayMetadataEntity
+import com.example.data.local.db.SceneDao
+import com.example.data.local.db.SceneEntity
+import com.example.data.local.prefs.AppPreferencesSnapshot
+import com.example.data.local.prefs.SettingsDataStore
+import com.example.data.notifications.SmartHomeNotifier
+import com.example.data.remote.SmartHomeWebSocketClient
+import com.example.data.remote.WsIncomingEnvelope
+import com.example.data.security.Pbkdf2Helper
+import com.example.domain.model.AppLanguage
+import com.example.domain.model.AuthSession
+import com.example.domain.model.ConnectionStatus
+import com.example.domain.model.EventLogItem
+import com.example.domain.model.EventType
+import com.example.domain.model.NotificationPrefs
+import com.example.domain.model.PowerTelemetry
+import com.example.domain.model.RelayChannel
+import com.example.domain.model.RelayIconType
+import com.example.domain.model.SceneExecutionProgress
+import com.example.domain.model.SecurityAlert
+import com.example.domain.model.SecurityArmMode
+import com.example.domain.model.SecurityStatus
+import com.example.domain.model.SensorCategory
+import com.example.domain.model.SensorDevice
+import com.example.domain.model.ServerConfig
+import com.example.domain.model.SmartScene
+import com.example.domain.model.UserAccount
+import com.example.domain.model.UserRole
+import com.squareup.moshi.Moshi
+import com.squareup.moshi.Types
+import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+class SmartHomeRepository(
+    private val relayMetadataDao: RelayMetadataDao,
+    private val sceneDao: SceneDao,
+    private val eventLogDao: EventLogDao,
+    private val settingsDataStore: SettingsDataStore,
+    private val wsClient: SmartHomeWebSocketClient,
+    private val notifier: SmartHomeNotifier,
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
+    private val targetsMapAdapter = moshi.adapter<Map<String, Boolean>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, Boolean::class.javaObjectType)
+    )
+
+    private data class ConfirmedRelayState(
+        val confirmedState: Boolean? = null,
+        val pendingTargetState: Boolean? = null,
+        val isPending: Boolean = false,
+        val lastUpdatedAt: Long? = null,
+        val lastError: String? = null,
+        val isSynced: Boolean = false,
+    )
+
+    private val serverRelayStates = MutableStateFlow<Map<Int, ConfirmedRelayState>>(
+        (1..16).associateWith { ConfirmedRelayState() }
+    )
+
+    private val _authSession = MutableStateFlow(AuthSession())
+    val authSession: StateFlow<AuthSession> = _authSession.asStateFlow()
+
+    private val _securityStatus = MutableStateFlow(SecurityStatus())
+    val securityStatus: StateFlow<SecurityStatus> = _securityStatus.asStateFlow()
+
+    private val _sensors = MutableStateFlow<List<SensorDevice>>(emptyList())
+    val sensors: StateFlow<List<SensorDevice>> = _sensors.asStateFlow()
+
+    private val _powerTelemetry = MutableStateFlow(PowerTelemetry())
+    val powerTelemetry: StateFlow<PowerTelemetry> = _powerTelemetry.asStateFlow()
+
+    private val _users = MutableStateFlow<List<UserAccount>>(emptyList())
+    val users: StateFlow<List<UserAccount>> = _users.asStateFlow()
+
+    private val _sceneProgress = MutableStateFlow<SceneExecutionProgress?>(null)
+    val sceneProgress: StateFlow<SceneExecutionProgress?> = _sceneProgress.asStateFlow()
+
+    private val _operationBannerMessage = MutableStateFlow<String?>(null)
+    val operationBannerMessage: StateFlow<String?> = _operationBannerMessage.asStateFlow()
+
+    val connectionStatus: StateFlow<ConnectionStatus> = wsClient.connectionStatus
+    val lastConnectionError: StateFlow<String?> = wsClient.lastConnectionError
+
+    val preferences: StateFlow<AppPreferencesSnapshot> = settingsDataStore.preferencesFlow
+        .stateIn(scope, SharingStarted.Eagerly, AppPreferencesSnapshot())
+
+    val relays: StateFlow<List<RelayChannel>> = combine(
+        relayMetadataDao.observeAll(),
+        serverRelayStates,
+    ) { metadataList, stateMap ->
+        val metaByChannel = metadataList.associateBy { it.channel }
+        (1..16).map { ch ->
+            val meta = metaByChannel[ch]
+            val st = stateMap[ch] ?: ConfirmedRelayState()
+            RelayChannel(
+                channel = ch,
+                code = "RELAY_%02d".format(ch),
+                customName = meta?.customName ?: defaultRelayName(ch),
+                icon = RelayIconType.fromKey(meta?.iconKey ?: defaultRelayIcon(ch).key),
+                confirmedState = st.confirmedState,
+                pendingTargetState = st.pendingTargetState,
+                isPending = st.isPending,
+                lastUpdatedAt = st.lastUpdatedAt,
+                lastError = st.lastError,
+                isSynced = st.isSynced,
+            )
+        }
+    }.stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val scenes: StateFlow<List<SmartScene>> = sceneDao.observeAll()
+        .map { entities ->
+            entities.map { entity ->
+                val rawMap = runCatching { targetsMapAdapter.fromJson(entity.relayTargetsJson) }.getOrNull()
+                    ?: emptyMap()
+                SmartScene(
+                    id = entity.id,
+                    name = entity.name,
+                    iconKey = entity.iconKey,
+                    relayTargets = rawMap.entries.mapNotNull { (k, v) ->
+                        k.toIntOrNull()?.let { it to v }
+                    }.toMap(),
+                    isBuiltIn = entity.isBuiltIn,
+                    updatedAt = entity.updatedAt,
+                )
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val eventLogs: Flow<List<EventLogItem>> = eventLogDao.observeRecent().map { list ->
+        list.map {
+            EventLogItem(
+                id = it.id,
+                timestamp = it.timestamp,
+                type = EventType.fromKey(it.typeKey),
+                title = it.title,
+                details = it.details,
+                actor = it.actor,
+                channel = it.channel,
+            )
+        }
+    }
+
+    private val pendingCommandTimeouts = ConcurrentHashMap<String, Job>()
+    private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
+    private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
+    private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
+    private var previousConnStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED
+
+    init {
+        scope.launch { seedDefaultsIfEmpty() }
+        scope.launch { observeWebSocketMessages() }
+        scope.launch { observeConnectionTransitions() }
+    }
+
+    private suspend fun seedDefaultsIfEmpty() {
+        if (relayMetadataDao.count() == 0) {
+            val defaults = (1..16).map { ch ->
+                RelayMetadataEntity(
+                    channel = ch,
+                    customName = defaultRelayName(ch),
+                    iconKey = defaultRelayIcon(ch).key,
+                )
+            }
+            relayMetadataDao.upsertAll(defaults)
+        }
+        if (sceneDao.count() == 0) {
+            val now = System.currentTimeMillis()
+            val defaultScenes = listOf(
+                createSceneEntity("scene_home", "ورود به منزل (Home)", "home", mapOf(1 to true, 2 to true, 3 to true, 16 to true), true, now),
+                createSceneEntity("scene_away", "خروج از منزل (Away)", "away", (1..15).associateWith { false } + mapOf(16 to true), true, now - 1),
+                createSceneEntity("scene_sleep", "حالت خواب (Sleep)", "sleep", (1..16).associateWith { false } + mapOf(14 to true), true, now - 2),
+                createSceneEntity("scene_party", "مهمانی (Party)", "party", mapOf(1 to true, 2 to true, 3 to true, 4 to true, 5 to true, 11 to true, 12 to true), true, now - 3),
+                createSceneEntity("scene_vacation", "مسافرت (Vacation)", "vacation", (1..16).associateWith { false } + mapOf(12 to true), true, now - 4),
+                createSceneEntity("scene_all_off", "خاموشی کامل (All OFF)", "all_off", (1..16).associateWith { false }, true, now - 5),
+            )
+            sceneDao.upsertAll(defaultScenes)
+        }
+    }
+
+    private fun createSceneEntity(
+        id: String,
+        name: String,
+        iconKey: String,
+        targets: Map<Int, Boolean>,
+        isBuiltIn: Boolean,
+        updatedAt: Long,
+    ): SceneEntity {
+        val json = targetsMapAdapter.toJson(targets.mapKeys { it.key.toString() })
+        return SceneEntity(
+            id = id,
+            name = name,
+            iconKey = iconKey,
+            relayTargetsJson = json,
+            isBuiltIn = isBuiltIn,
+            updatedAt = updatedAt,
+        )
+    }
+
+    private suspend fun observeConnectionTransitions() {
+        wsClient.connectionStatus.collect { status ->
+            if (status == previousConnStatus) return@collect
+            val prefs = preferences.value.notificationPrefs
+            val isFa = preferences.value.language == AppLanguage.PERSIAN
+
+            when {
+                status == ConnectionStatus.CONNECTED &&
+                    (previousConnStatus == ConnectionStatus.RECONNECTING || previousConnStatus == ConnectionStatus.ERROR) -> {
+                    recordLocalEvent(
+                        type = EventType.CONNECTION_RESTORED,
+                        title = if (isFa) "اتصال سرور برقرار شد" else "Server Connection Restored",
+                        details = preferences.value.serverConfig.toWebSocketUrl(),
+                    )
+                    if (prefs.connectionChanges) {
+                        notifier.notifyAlert(
+                            id = 2001,
+                            title = if (isFa) "اتصال خانه هوشمند" else "Smart Home Connected",
+                            message = if (isFa) "ارتباط با سرور رزبری پای برقرار شد." else "Raspberry Pi server connection restored.",
+                        )
+                    }
+                    if (_authSession.value.isLoggedIn && !_authSession.value.isOfflinePreview) {
+                        wsClient.sendStatusRequest()
+                    }
+                }
+                (status == ConnectionStatus.DISCONNECTED || status == ConnectionStatus.ERROR || status == ConnectionStatus.RECONNECTING) &&
+                    previousConnStatus == ConnectionStatus.CONNECTED -> {
+                    // Mark relays un-synced until server re-confirms
+                    serverRelayStates.update { map ->
+                        map.mapValues { (_, st) -> st.copy(isPending = false, pendingTargetState = null, isSynced = false) }
+                    }
+                    recordLocalEvent(
+                        type = EventType.CONNECTION_LOST,
+                        title = if (isFa) "قطع ارتباط با سرور" else "Server Disconnected",
+                        details = wsClient.lastConnectionError.value ?: preferences.value.serverConfig.toWebSocketUrl(),
+                    )
+                    if (prefs.connectionChanges) {
+                        notifier.notifyAlert(
+                            id = 2002,
+                            title = if (isFa) "قطع ارتباط سرور" else "Server Disconnected",
+                            message = if (isFa) "ارتباط با سرور رزبری پای قطع شد." else "Connection to Raspberry Pi lost.",
+                            isCritical = true,
+                        )
+                    }
+                }
+            }
+            previousConnStatus = status
+        }
+    }
+
+    private suspend fun observeWebSocketMessages() {
+        wsClient.incomingMessages.collect { msg ->
+            when (msg.type) {
+                "auth_challenge" -> pendingAuthChallenge?.complete(msg)
+                "auth_result" -> pendingAuthResult?.complete(msg)
+                "status_response" -> applyFullStatus(msg)
+                "command_ack" -> handleCommandAck(msg)
+                "batch_command_ack" -> handleBatchCommandAck(msg)
+                "relay_update" -> handleRelayUpdate(msg)
+                "scene_progress" -> handleSceneProgress(msg)
+                "scene_result" -> handleSceneResult(msg)
+                "security_update", "alarm_event" -> handleSecurityUpdate(msg)
+                "sensor_update" -> handleSensorUpdate(msg)
+                "power_update" -> msg.power?.let { applyPowerDto(it) }
+                "users_list" -> handleUsersList(msg)
+                "logs_list" -> handleLogsList(msg)
+                "event_log" -> msg.log?.let { dto ->
+                    eventLogDao.insert(
+                        EventLogEntity(
+                            id = dto.id,
+                            timestamp = dto.timestamp,
+                            typeKey = dto.event_type,
+                            title = dto.title,
+                            details = dto.details,
+                            actor = dto.actor,
+                            channel = dto.channel,
+                        )
+                    )
+                }
+                "error" -> {
+                    val errText = msg.error ?: "Server error"
+                    _operationBannerMessage.value = errText
+                    recordLocalEvent(
+                        type = EventType.SYSTEM_ERROR,
+                        title = if (preferences.value.language == AppLanguage.PERSIAN) "خطای سرور" else "Server Error",
+                        details = errText,
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun login(username: String, password: String): Boolean {
+        val cleanUser = username.trim()
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (cleanUser.isEmpty() || password.isEmpty()) {
+            _authSession.update {
+                it.copy(
+                    isAuthenticating = false,
+                    errorMessage = if (isFa) "نام کاربری و رمز عبور را وارد کنید." else "Enter username and password."
+                )
+            }
+            return false
+        }
+
+        _authSession.update { it.copy(isAuthenticating = true, errorMessage = null) }
+        val config = preferences.value.serverConfig
+
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            wsClient.connect(config, autoReconnect = true)
+            val connected = withTimeoutOrNull(5_500L) {
+                wsClient.connectionStatus.first {
+                    it == ConnectionStatus.CONNECTED || it == ConnectionStatus.ERROR
+                }
+            }
+            if (connected != ConnectionStatus.CONNECTED) {
+                val msg = if (isFa) {
+                    "اتصال به سرور رزبری پای (${config.host}:${config.port}) برقرار نشد."
+                } else {
+                    "Unable to connect to Raspberry Pi (${config.host}:${config.port})."
+                }
+                _authSession.update { it.copy(isAuthenticating = false, errorMessage = msg) }
+                recordLocalEvent(EventType.SYSTEM_ERROR, if (isFa) "خطای اتصال ورود" else "Login Connection Failed", msg)
+                return false
+            }
+        }
+
+        val challengeDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingAuthChallenge = challengeDeferred
+        wsClient.sendAuthChallengeRequest(cleanUser)
+        val challenge = withTimeoutOrNull(5_000L) { challengeDeferred.await() }
+        pendingAuthChallenge = null
+
+        if (challenge == null || challenge.salt.isNullOrBlank() || challenge.nonce.isNullOrBlank()) {
+            val msg = challenge?.error ?: if (isFa) "پاسخ احراز هویت از سرور دریافت نشد." else "Authentication challenge timed out."
+            _authSession.update { it.copy(isAuthenticating = false, errorMessage = msg) }
+            return false
+        }
+
+        val proof = Pbkdf2Helper.deriveChallengeProof(
+            password = password,
+            saltBase64 = challenge.salt,
+            nonce = challenge.nonce,
+            iterations = challenge.iterations ?: Pbkdf2Helper.DEFAULT_ITERATIONS,
+        )
+
+        val resultDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingAuthResult = resultDeferred
+        wsClient.sendAuthProof(username = cleanUser, proof = proof, nonce = challenge.nonce)
+        val authRes = withTimeoutOrNull(5_000L) { resultDeferred.await() }
+        pendingAuthResult = null
+
+        return if (authRes?.success == true) {
+            settingsDataStore.updateLastUsername(cleanUser)
+            val role = UserRole.fromKey(authRes.role ?: "user")
+            _authSession.value = AuthSession(
+                isLoggedIn = true,
+                isOfflinePreview = false,
+                username = authRes.username ?: cleanUser,
+                displayName = authRes.display_name ?: cleanUser,
+                role = role,
+                canManageSecurity = authRes.can_manage_security ?: (role == UserRole.ADMIN),
+                canManageUsers = authRes.can_manage_users ?: (role == UserRole.ADMIN),
+                isAuthenticating = false,
+                errorMessage = null,
+            )
+            wsClient.sendStatusRequest()
+            recordLocalEvent(
+                type = EventType.USER_ACTION,
+                title = if (isFa) "ورود موفق کاربر" else "User Authenticated",
+                details = cleanUser,
+                actor = cleanUser,
+            )
+            true
+        } else {
+            val err = authRes?.error ?: if (isFa) "نام کاربری یا رمز عبور نادرست است." else "Invalid username or password."
+            _authSession.update { it.copy(isAuthenticating = false, errorMessage = err) }
+            recordLocalEvent(EventType.USER_ACTION, if (isFa) "ورود ناموفق" else "Failed Login", "$cleanUser: $err")
+            false
+        }
+    }
+
+    fun enterOfflinePreview(username: String) {
+        val label = username.trim().ifEmpty { "کاربر پیش‌نمایش" }
+        _authSession.value = AuthSession(
+            isLoggedIn = true,
+            isOfflinePreview = true,
+            username = label,
+            displayName = label,
+            role = UserRole.ADMIN,
+            canManageSecurity = true,
+            canManageUsers = true,
+            isAuthenticating = false,
+            errorMessage = null,
+        )
+    }
+
+    fun logout() {
+        wsClient.disconnect()
+        pendingCommandTimeouts.values.forEach { it.cancel() }
+        pendingCommandTimeouts.clear()
+        activeChannelCommandIds.clear()
+        serverRelayStates.value = (1..16).associateWith { ConfirmedRelayState() }
+        _sensors.value = emptyList()
+        _securityStatus.value = SecurityStatus()
+        _powerTelemetry.value = PowerTelemetry()
+        _users.value = emptyList()
+        _sceneProgress.value = null
+        _authSession.value = AuthSession()
+    }
+
+    fun toggleRelay(channel: Int) {
+        if (channel !in 1..16) return
+        val current = serverRelayStates.value[channel] ?: ConfirmedRelayState()
+        // Duplicate command protection while pending
+        if (current.isPending) return
+
+        val desiredState = !(current.confirmedState ?: false)
+        sendRelayCommandInternal(channel, desiredState)
+    }
+
+    fun setAllRelays(turnOn: Boolean) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            val err = if (isFa) "سرور متصل نیست؛ فرمان گروهی به سخت‌افزار ارسال نشد." else "Server disconnected; master command not sent."
+            _operationBannerMessage.value = err
+            scope.launch {
+                recordLocalEvent(EventType.COMMAND_FAILED, if (isFa) "خطای فرمان گروهی" else "Master Command Failed", err)
+            }
+            return
+        }
+
+        val action = if (turnOn) "ON" else "OFF"
+        val commandId = "batch_${UUID.randomUUID()}"
+        serverRelayStates.update { currentMap ->
+            currentMap.mapValues { (ch, st) ->
+                activeChannelCommandIds[ch] = commandId
+                st.copy(isPending = true, pendingTargetState = turnOn, lastError = null)
+            }
+        }
+
+        val sent = wsClient.sendMasterRelayCommand(commandId, action)
+        if (!sent) {
+            restoreChannelsAfterFailure((1..16).toList(), if (isFa) "ارسال فرمان گروهی ناموفق بود." else "Failed to transmit master command.")
+            return
+        }
+
+        val timeoutJob = scope.launch {
+            delay(6_000L)
+            val unresolved = serverRelayStates.value.filterValues { it.isPending }.keys.toList()
+            if (unresolved.isNotEmpty()) {
+                restoreChannelsAfterFailure(
+                    unresolved,
+                    if (isFa) "پاسخ تایید سرور برای تمام کانال‌ها دریافت نشد." else "Server confirmation timeout for master command."
+                )
+            }
+        }
+        pendingCommandTimeouts[commandId] = timeoutJob
+    }
+
+    private fun sendRelayCommandInternal(channel: Int, targetOn: Boolean) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        val commandId = "cmd_${channel}_${UUID.randomUUID()}"
+
+        // Move to pending ONLY — confirmedState stays untouched until server confirms!
+        activeChannelCommandIds[channel] = commandId
+        serverRelayStates.update { map ->
+            val prev = map[channel] ?: ConfirmedRelayState()
+            map + (channel to prev.copy(
+                isPending = true,
+                pendingTargetState = targetOn,
+                lastError = null,
+            ))
+        }
+
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            scope.launch {
+                // Brief tactile delay so user sees press -> pending -> authentic server error rollback
+                delay(450L)
+                restoreChannelsAfterFailure(
+                    listOf(channel),
+                    if (isFa) "سرور متصل نیست؛ تغییر وضعیت تایید نشد." else "Server disconnected; state change unconfirmed."
+                )
+            }
+            return
+        }
+
+        val sent = wsClient.sendRelayCommand(commandId, channel, if (targetOn) "ON" else "OFF")
+        if (!sent) {
+            restoreChannelsAfterFailure(
+                listOf(channel),
+                if (isFa) "ارسال فرمان به وب‌سوکت ناموفق بود." else "Failed to send command over WebSocket."
+            )
+            return
+        }
+
+        val timeoutJob = scope.launch {
+            delay(5_000L)
+            if (activeChannelCommandIds[channel] == commandId) {
+                restoreChannelsAfterFailure(
+                    listOf(channel),
+                    if (isFa) "عدم دریافت پاسخ تایید از سرور رزبری پای." else "Server confirmation timeout."
+                )
+            }
+        }
+        pendingCommandTimeouts[commandId] = timeoutJob
+    }
+
+    private fun restoreChannelsAfterFailure(channels: List<Int>, reason: String) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        channels.forEach { ch ->
+            activeChannelCommandIds.remove(ch)?.let { id ->
+                pendingCommandTimeouts.remove(id)?.cancel()
+            }
+        }
+        serverRelayStates.update { map ->
+            val mutable = map.toMutableMap()
+            channels.forEach { ch ->
+                val prev = mutable[ch] ?: ConfirmedRelayState()
+                mutable[ch] = prev.copy(
+                    isPending = false,
+                    pendingTargetState = null,
+                    lastError = reason,
+                )
+            }
+            mutable
+        }
+        _operationBannerMessage.value = reason
+        scope.launch {
+            recordLocalEvent(
+                type = EventType.COMMAND_FAILED,
+                title = if (isFa) "خطای اجرای فرمان رله" else "Relay Command Failed",
+                details = reason,
+                channel = channels.firstOrNull(),
+                actor = _authSession.value.username.ifEmpty { null },
+            )
+        }
+        if (preferences.value.notificationPrefs.failedCommands) {
+            notifier.notifyAlert(
+                id = 3000 + (channels.firstOrNull() ?: 0),
+                title = if (isFa) "خطای فرمان رله" else "Relay Command Error",
+                message = reason,
+            )
+        }
+    }
+
+    private suspend fun handleCommandAck(msg: WsIncomingEnvelope) {
+        val cmdId = msg.id
+        if (cmdId != null) {
+            pendingCommandTimeouts.remove(cmdId)?.cancel()
+        }
+        val ch = msg.channel ?: return
+        val expectedCmdId = activeChannelCommandIds[ch]
+        if (cmdId != null && expectedCmdId != null && cmdId != expectedCmdId) {
+            return
+        }
+        activeChannelCommandIds.remove(ch)
+
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (msg.success == true) {
+            val confirmed = msg.state.equals("ON", ignoreCase = true)
+            val ts = msg.updated_at ?: System.currentTimeMillis()
+            serverRelayStates.update { map ->
+                map + (ch to ConfirmedRelayState(
+                    confirmedState = confirmed,
+                    pendingTargetState = null,
+                    isPending = false,
+                    lastUpdatedAt = ts,
+                    lastError = null,
+                    isSynced = true,
+                ))
+            }
+            val metaName = relays.value.firstOrNull { it.channel == ch }?.customName ?: "RELAY_%02d".format(ch)
+            val stateLabel = if (confirmed) {
+                if (isFa) "روشن" else "ON"
+            } else {
+                if (isFa) "خاموش" else "OFF"
+            }
+            recordLocalEvent(
+                type = EventType.RELAY_CHANGE,
+                title = "$metaName • $stateLabel",
+                details = "RELAY_%02d -> $stateLabel".format(ch),
+                actor = _authSession.value.username.ifEmpty { null },
+                channel = ch,
+            )
+            if (preferences.value.notificationPrefs.relayChanges) {
+                notifier.notifyAlert(
+                    id = 1000 + ch,
+                    title = metaName,
+                    message = if (isFa) "وضعیت تایید شده: $stateLabel" else "Confirmed state: $stateLabel",
+                )
+            }
+        } else {
+            val err = msg.error ?: if (isFa) "فرمان توسط سرور رد شد." else "Command rejected by server."
+            restoreChannelsAfterFailure(listOf(ch), err)
+        }
+    }
+
+    private suspend fun handleBatchCommandAck(msg: WsIncomingEnvelope) {
+        msg.id?.let { pendingCommandTimeouts.remove(it)?.cancel() }
+        val results = msg.results ?: return
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        val now = System.currentTimeMillis()
+        var failedCount = 0
+
+        serverRelayStates.update { map ->
+            val mutable = map.toMutableMap()
+            results.forEach { res ->
+                activeChannelCommandIds.remove(res.channel)
+                val prev = mutable[res.channel] ?: ConfirmedRelayState()
+                if (res.success) {
+                    mutable[res.channel] = ConfirmedRelayState(
+                        confirmedState = res.state.equals("ON", ignoreCase = true),
+                        pendingTargetState = null,
+                        isPending = false,
+                        lastUpdatedAt = now,
+                        lastError = null,
+                        isSynced = true,
+                    )
+                } else {
+                    failedCount++
+                    mutable[res.channel] = prev.copy(
+                        isPending = false,
+                        pendingTargetState = null,
+                        lastError = res.error ?: if (isFa) "خطا" else "Failed",
+                    )
+                }
+            }
+            mutable
+        }
+
+        if (failedCount > 0) {
+            _operationBannerMessage.value = if (isFa) {
+                "$failedCount کانال در فرمان گروهی با خطا مواجه شد."
+            } else {
+                "$failedCount channel(s) failed during master operation."
+            }
+        }
+        recordLocalEvent(
+            type = EventType.RELAY_CHANGE,
+            title = if (isFa) "اجرای فرمان گروهی رله‌ها" else "Master Relay Command",
+            details = if (isFa) "تعداد ناموفق: $failedCount" else "Failed: $failedCount",
+            actor = _authSession.value.username.ifEmpty { null },
+        )
+    }
+
+    private fun handleRelayUpdate(msg: WsIncomingEnvelope) {
+        val ch = msg.channel ?: return
+        val stateStr = msg.state ?: return
+        val confirmed = stateStr.equals("ON", ignoreCase = true)
+        val ts = msg.updated_at ?: System.currentTimeMillis()
+        activeChannelCommandIds.remove(ch)?.let { pendingCommandTimeouts.remove(it)?.cancel() }
+        serverRelayStates.update { map ->
+            map + (ch to ConfirmedRelayState(
+                confirmedState = confirmed,
+                pendingTargetState = null,
+                isPending = false,
+                lastUpdatedAt = ts,
+                lastError = null,
+                isSynced = true,
+            ))
+        }
+    }
+
+    private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
+        msg.relays?.let { dtoList ->
+            val now = System.currentTimeMillis()
+            serverRelayStates.update { map ->
+                val mutable = map.toMutableMap()
+                dtoList.forEach { dto ->
+                    if (dto.channel in 1..16) {
+                        mutable[dto.channel] = ConfirmedRelayState(
+                            confirmedState = dto.state.equals("ON", ignoreCase = true),
+                            pendingTargetState = null,
+                            isPending = false,
+                            lastUpdatedAt = dto.updated_at ?: now,
+                            lastError = null,
+                            isSynced = true,
+                        )
+                    }
+                }
+                mutable
+            }
+        }
+
+        msg.sensors?.let { dtoList ->
+            _sensors.value = dtoList.map { it.toDomain() }
+        }
+
+        if (msg.security_mode != null || msg.active_alerts != null || msg.alert_history != null) {
+            _securityStatus.value = SecurityStatus(
+                mode = SecurityArmMode.fromKey(msg.security_mode ?: "disarmed"),
+                isSynced = true,
+                activeAlerts = msg.active_alerts?.map { it.toDomain() } ?: emptyList(),
+                alertHistory = msg.alert_history?.map { it.toDomain() } ?: emptyList(),
+                lastUpdatedBy = msg.updated_by,
+                lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
+            )
+        }
+
+        msg.power?.let { applyPowerDto(it) }
+        msg.users?.let { list -> _users.value = list.map { it.toDomain() } }
+        msg.logs?.let { handleLogsList(msg) }
+    }
+
+    private fun handleSceneProgress(msg: WsIncomingEnvelope) {
+        _sceneProgress.value = SceneExecutionProgress(
+            sceneId = msg.scene_id ?: "",
+            sceneName = msg.scene_name ?: "",
+            isRunning = true,
+            totalCount = msg.total ?: 0,
+            completedCount = msg.completed ?: 0,
+            succeededChannels = msg.succeeded_channels ?: emptyList(),
+            failedChannels = msg.failed_channels ?: emptyList(),
+        )
+    }
+
+    private suspend fun handleSceneResult(msg: WsIncomingEnvelope) {
+        val succeeded = msg.succeeded_channels ?: emptyList()
+        val failed = msg.failed_channels ?: emptyList()
+        val total = msg.total ?: (succeeded.size + failed.size)
+        _sceneProgress.value = SceneExecutionProgress(
+            sceneId = msg.scene_id ?: "",
+            sceneName = msg.scene_name ?: "",
+            isRunning = false,
+            totalCount = total,
+            completedCount = total,
+            succeededChannels = succeeded,
+            failedChannels = failed,
+            statusMessage = msg.error,
+        )
+        msg.relays?.let { dtoList ->
+            val now = System.currentTimeMillis()
+            serverRelayStates.update { map ->
+                val mutable = map.toMutableMap()
+                dtoList.forEach { dto ->
+                    mutable[dto.channel] = ConfirmedRelayState(
+                        confirmedState = dto.state.equals("ON", ignoreCase = true),
+                        isPending = false,
+                        lastUpdatedAt = dto.updated_at ?: now,
+                        isSynced = true,
+                    )
+                }
+                mutable
+            }
+        }
+        recordLocalEvent(
+            type = EventType.SCENE_EXECUTION,
+            title = msg.scene_name ?: "Scene",
+            details = "Succeeded: ${succeeded.size}, Failed: ${failed.size}",
+            actor = _authSession.value.username.ifEmpty { null },
+        )
+    }
+
+    private suspend fun handleSecurityUpdate(msg: WsIncomingEnvelope) {
+        val mode = SecurityArmMode.fromKey(msg.security_mode ?: "disarmed")
+        val alerts = msg.active_alerts?.map { it.toDomain() } ?: _securityStatus.value.activeAlerts
+        val history = msg.alert_history?.map { it.toDomain() } ?: _securityStatus.value.alertHistory
+        _securityStatus.value = SecurityStatus(
+            mode = mode,
+            isSynced = true,
+            activeAlerts = alerts,
+            alertHistory = history,
+            lastUpdatedBy = msg.updated_by,
+            lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
+        )
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (msg.error != null) {
+            _operationBannerMessage.value = msg.error
+        }
+        if (mode == SecurityArmMode.ALARM_TRIGGERED && preferences.value.notificationPrefs.securityEvents) {
+            notifier.notifyAlert(
+                id = 4001,
+                title = if (isFa) "هشدار امنیتی فوری!" else "Security Alarm Triggered!",
+                message = alerts.firstOrNull()?.title ?: (if (isFa) "آژیر امنیتی فعال شد." else "Security alarm activated."),
+                isCritical = true,
+            )
+        }
+        recordLocalEvent(
+            type = EventType.SECURITY_ALERT,
+            title = if (isFa) "بروزرسانی امنیت: ${mode.key}" else "Security: ${mode.key}",
+            details = msg.error ?: (msg.updated_by ?: "Server"),
+            actor = msg.updated_by,
+        )
+    }
+
+    private suspend fun handleSensorUpdate(msg: WsIncomingEnvelope) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        msg.sensors?.let { list ->
+            _sensors.value = list.map { it.toDomain() }
+        }
+        msg.sensor?.let { single ->
+            val domain = single.toDomain()
+            _sensors.update { current ->
+                val filtered = current.filterNot { it.id == domain.id }
+                (filtered + domain).sortedBy { it.name }
+            }
+            if (domain.isAlert && preferences.value.notificationPrefs.sensorAlerts) {
+                notifier.notifyAlert(
+                    id = 5000 + domain.id.hashCode(),
+                    title = if (isFa) "هشدار سنسور: ${domain.name}" else "Sensor Alert: ${domain.name}",
+                    message = "${domain.location} • ${domain.currentValue ?: "?"} ${domain.unit}",
+                    isCritical = true,
+                )
+            }
+        }
+    }
+
+    private fun applyPowerDto(dto: com.example.data.remote.WsPowerDto) {
+        _powerTelemetry.value = PowerTelemetry(
+            gridOnline = dto.grid_online,
+            upsSupported = dto.ups_supported,
+            upsOnBattery = dto.ups_on_battery,
+            upsBatteryPercent = dto.ups_battery_percent,
+            upsLoadPercent = dto.ups_load_percent,
+            voltage = dto.voltage,
+            lastUpdatedAt = dto.updated_at ?: System.currentTimeMillis(),
+        )
+    }
+
+    private fun handleUsersList(msg: WsIncomingEnvelope) {
+        msg.users?.let { list ->
+            _users.value = list.map { it.toDomain() }
+        }
+        msg.error?.let { _operationBannerMessage.value = it }
+    }
+
+    private suspend fun handleLogsList(msg: WsIncomingEnvelope) {
+        val logs = msg.logs ?: return
+        eventLogDao.insertAll(
+            logs.map { dto ->
+                EventLogEntity(
+                    id = dto.id,
+                    timestamp = dto.timestamp,
+                    typeKey = dto.event_type,
+                    title = dto.title,
+                    details = dto.details,
+                    actor = dto.actor,
+                    channel = dto.channel,
+                )
+            }
+        )
+    }
+
+    suspend fun updateRelayMetadata(channel: Int, customName: String, icon: RelayIconType) {
+        relayMetadataDao.upsert(
+            RelayMetadataEntity(
+                channel = channel,
+                customName = customName.trim().ifEmpty { defaultRelayName(channel) },
+                iconKey = icon.key,
+            )
+        )
+    }
+
+    suspend fun saveScene(scene: SmartScene) {
+        val entity = createSceneEntity(
+            id = scene.id,
+            name = scene.name.trim(),
+            iconKey = scene.iconKey,
+            targets = scene.relayTargets,
+            isBuiltIn = scene.isBuiltIn,
+            updatedAt = System.currentTimeMillis(),
+        )
+        sceneDao.upsert(entity)
+        wsClient.sendSceneUpsert(
+            commandId = UUID.randomUUID().toString(),
+            sceneId = entity.id,
+            name = entity.name,
+            iconKey = entity.iconKey,
+            targets = scene.relayTargets,
+        )
+    }
+
+    suspend fun deleteScene(sceneId: String) {
+        sceneDao.deleteById(sceneId)
+        wsClient.sendSceneDelete(UUID.randomUUID().toString(), sceneId)
+    }
+
+    fun executeScene(scene: SmartScene) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            val err = if (isFa) {
+                "اجرای سناریو نیازمند اتصال به سرور رزبری پای است."
+            } else {
+                "Scene execution requires an active Raspberry Pi server connection."
+            }
+            _sceneProgress.value = SceneExecutionProgress(
+                sceneId = scene.id,
+                sceneName = scene.name,
+                isRunning = false,
+                totalCount = scene.relayTargets.size,
+                completedCount = 0,
+                failedChannels = scene.relayTargets.keys.toList(),
+                statusMessage = err,
+            )
+            _operationBannerMessage.value = err
+            return
+        }
+
+        _sceneProgress.value = SceneExecutionProgress(
+            sceneId = scene.id,
+            sceneName = scene.name,
+            isRunning = true,
+            totalCount = scene.relayTargets.size,
+            completedCount = 0,
+        )
+        wsClient.sendSceneExecute(
+            commandId = "scene_${UUID.randomUUID()}",
+            sceneId = scene.id,
+            sceneName = scene.name,
+            targets = scene.relayTargets,
+        )
+    }
+
+    fun clearSceneProgress() {
+        _sceneProgress.value = null
+    }
+
+    fun sendSecurityAction(action: String) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa) {
+                "ارتباط با سرور برقرار نیست؛ تغییر وضعیت امنیتی تایید نشد."
+            } else {
+                "Server disconnected; security command not confirmed."
+            }
+            return
+        }
+        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action)
+    }
+
+    fun refreshUsers() {
+        wsClient.sendUserCommand(UUID.randomUUID().toString(), action = "LIST")
+    }
+
+    fun createUser(username: String, displayName: String, role: UserRole, password: String) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
+            return
+        }
+        val salt = Pbkdf2Helper.generateSaltBase64()
+        val hash = Pbkdf2Helper.deriveHashHex(password, android.util.Base64.decode(salt, android.util.Base64.DEFAULT))
+        wsClient.sendUserCommand(
+            commandId = UUID.randomUUID().toString(),
+            action = "CREATE",
+            username = username.trim(),
+            displayName = displayName.trim(),
+            role = role.key,
+            passwordHash = hash,
+            salt = salt,
+            isActive = true,
+        )
+    }
+
+    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean) {
+        wsClient.sendUserCommand(
+            commandId = UUID.randomUUID().toString(),
+            action = "UPDATE",
+            userId = userId,
+            displayName = displayName.trim(),
+            role = role.key,
+            isActive = isActive,
+        )
+    }
+
+    fun deleteUser(userId: String) {
+        wsClient.sendUserCommand(
+            commandId = UUID.randomUUID().toString(),
+            action = "DELETE",
+            userId = userId,
+        )
+    }
+
+    fun requestFullRefresh() {
+        wsClient.sendStatusRequest()
+    }
+
+    fun clearBannerMessage() {
+        _operationBannerMessage.value = null
+    }
+
+    suspend fun updateServerConfig(config: ServerConfig, reconnectNow: Boolean) {
+        settingsDataStore.updateServerConfig(config)
+        if (reconnectNow) {
+            wsClient.connect(config, autoReconnect = true)
+        }
+    }
+
+    suspend fun updateLanguage(language: AppLanguage) {
+        settingsDataStore.updateLanguage(language)
+    }
+
+    suspend fun updateDarkTheme(darkTheme: Boolean) {
+        settingsDataStore.updateDarkTheme(darkTheme)
+    }
+
+    suspend fun updateNotificationPrefs(prefs: NotificationPrefs) {
+        settingsDataStore.updateNotificationPrefs(prefs)
+    }
+
+    private suspend fun recordLocalEvent(
+        type: EventType,
+        title: String,
+        details: String,
+        actor: String? = null,
+        channel: Int? = null,
+    ) {
+        eventLogDao.insert(
+            EventLogEntity(
+                id = UUID.randomUUID().toString(),
+                timestamp = System.currentTimeMillis(),
+                typeKey = type.key,
+                title = title,
+                details = details,
+                actor = actor,
+                channel = channel,
+            )
+        )
+    }
+
+    private fun com.example.data.remote.WsSensorDto.toDomain() = SensorDevice(
+        id = id,
+        name = name,
+        category = SensorCategory.fromKey(category),
+        location = location,
+        currentValue = value,
+        unit = unit,
+        isOnline = online,
+        isAlert = alert,
+        lastUpdatedAt = updated_at,
+    )
+
+    private fun com.example.data.remote.WsAlertDto.toDomain() = SecurityAlert(
+        id = id,
+        title = title,
+        source = source,
+        severity = severity,
+        timestamp = timestamp,
+        acknowledged = acknowledged,
+        acknowledgedBy = acknowledged_by,
+    )
+
+    private fun com.example.data.remote.WsUserDto.toDomain() = UserAccount(
+        id = id,
+        username = username,
+        displayName = display_name,
+        role = UserRole.fromKey(role),
+        canControlRelays = can_control_relays,
+        canExecuteScenes = can_execute_scenes,
+        canManageSecurity = can_manage_security,
+        canManageUsers = can_manage_users,
+        isActive = is_active,
+        lastLoginAt = last_login_at,
+    )
+
+    companion object {
+        fun defaultRelayName(channel: Int): String = when (channel) {
+            1 -> "روشنایی سالن اصلی"
+            2 -> "لوستر پذیرایی"
+            3 -> "روشنایی آشپزخانه"
+            4 -> "اتاق خواب مستر"
+            5 -> "اتاق خواب کودک"
+            6 -> "نورپردازی مخفی"
+            7 -> "سیستم تهویه مطبوع"
+            8 -> "پکیج و گرمایش"
+            9 -> "پریز هوشمند تلویزیون"
+            10 -> "پرده برقی پذیرایی"
+            11 -> "نور حیاط و محوطه"
+            12 -> "نمای ساختمان"
+            13 -> "پمپ آب خانگی"
+            14 -> "چراغ راهرو"
+            15 -> "پارکینگ و جک برقی"
+            16 -> "قفل هوشمند ورودی"
+            else -> "کانال رله $channel"
+        }
+
+        fun defaultRelayIcon(channel: Int): RelayIconType = when (channel) {
+            1, 6, 14 -> RelayIconType.LIGHT
+            2 -> RelayIconType.CHANDELIER
+            3, 12 -> RelayIconType.SPOTLIGHT
+            4, 5 -> RelayIconType.LIGHT
+            7 -> RelayIconType.AIR_CONDITIONER
+            8 -> RelayIconType.HEATER
+            9 -> RelayIconType.TV
+            10 -> RelayIconType.CURTAIN
+            11 -> RelayIconType.GARDEN
+            13 -> RelayIconType.PUMP
+            15 -> RelayIconType.OUTLET
+            16 -> RelayIconType.LOCK
+            else -> RelayIconType.LIGHT
+        }
+    }
+}
