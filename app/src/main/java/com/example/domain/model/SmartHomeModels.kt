@@ -20,6 +20,16 @@ enum class RelayIconType(val key: String) {
     }
 }
 
+data class RelaySchedule(
+    val scheduleId: String,
+    val channel: Int,
+    val turnOn: Boolean,
+    val time: String,
+    val days: List<Int>,
+    val enabled: Boolean = true,
+    val timezoneId: String = java.util.TimeZone.getDefault().id,
+)
+
 data class RelayChannel(
     val channel: Int,
     val code: String = "RELAY_%02d".format(channel),
@@ -79,12 +89,23 @@ data class UserAccount(
     val lastLoginAt: Long? = null,
 )
 
+data class SceneScheduleConfig(
+    val enabled: Boolean = false,
+    val startDate: String = "",
+    val startTime: String = "",
+    val endDate: String = "",
+    val days: List<Int> = emptyList(),
+    val timezoneId: String = java.util.TimeZone.getDefault().id,
+)
+
 data class SmartScene(
     val id: String,
     val name: String,
     val iconKey: String,
     val relayTargets: Map<Int, Boolean>,
     val isBuiltIn: Boolean = false,
+    val commandDelaysSeconds: Map<Int, Int> = emptyMap(),
+    val schedule: SceneScheduleConfig? = null,
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
