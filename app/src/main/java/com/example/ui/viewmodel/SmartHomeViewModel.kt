@@ -17,6 +17,7 @@ import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.PowerTelemetry
 import com.example.domain.model.RelayChannel
 import com.example.domain.model.RelayIconType
+import com.example.domain.model.RelaySchedule
 import com.example.domain.model.SceneExecutionProgress
 import com.example.domain.model.SecurityStatus
 import com.example.domain.model.SensorDevice
@@ -51,6 +52,7 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val powerTelemetry: StateFlow<PowerTelemetry> = repository.powerTelemetry
     val users: StateFlow<List<UserAccount>> = repository.users
     val sceneProgress: StateFlow<SceneExecutionProgress?> = repository.sceneProgress
+    val relaySchedules: StateFlow<List<RelaySchedule>> = repository.relaySchedules
     val connectionStatus: StateFlow<ConnectionStatus> = repository.connectionStatus
     val lastConnectionError: StateFlow<String?> = repository.lastConnectionError
     val preferences: StateFlow<AppPreferencesSnapshot> = repository.preferences
@@ -85,6 +87,18 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.updateRelayMetadata(channel, customName, icon)
         }
+    }
+
+    fun refreshRelaySchedules() {
+        repository.refreshRelaySchedules()
+    }
+
+    fun saveRelaySchedule(schedule: RelaySchedule) {
+        repository.saveRelaySchedule(schedule)
+    }
+
+    fun deleteRelaySchedule(scheduleId: String) {
+        repository.deleteRelaySchedule(scheduleId)
     }
 
     fun saveScene(scene: SmartScene) {
