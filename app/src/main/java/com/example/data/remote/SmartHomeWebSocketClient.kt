@@ -2,6 +2,7 @@ package com.example.data.remote
 
 import com.example.domain.model.ConnectionStatus
 import com.example.domain.model.ServerConfig
+import com.example.domain.model.SceneScheduleConfig
 import com.squareup.moshi.Moshi
 import com.squareup.moshi.kotlin.reflect.KotlinJsonAdapterFactory
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +48,9 @@ class SmartHomeWebSocketClient(
     private val sceneExecuteAdapter = moshi.adapter(WsSceneExecute::class.java)
     private val sceneUpsertAdapter = moshi.adapter(WsSceneUpsert::class.java)
     private val sceneDeleteAdapter = moshi.adapter(WsSceneDelete::class.java)
+    private val relayScheduleUpsertAdapter = moshi.adapter(WsRelayScheduleUpsert::class.java)
+    private val relayScheduleDeleteAdapter = moshi.adapter(WsRelayScheduleDelete::class.java)
+    private val relayScheduleListAdapter = moshi.adapter(WsRelayScheduleList::class.java)
     private val securityCommandAdapter = moshi.adapter(WsSecurityCommand::class.java)
     private val userCommandAdapter = moshi.adapter(WsUserCommand::class.java)
 
@@ -241,6 +245,7 @@ class SmartHomeWebSocketClient(
         sceneId: String,
         sceneName: String,
         targets: Map<Int, Boolean>,
+        commandDelaysSeconds: Map<Int, Int> = emptyMap(),
     ): Boolean {
         val mapped = targets.entries.associate { (ch, state) ->
             ch.toString() to if (state) "ON" else "OFF"
@@ -252,6 +257,7 @@ class SmartHomeWebSocketClient(
                     scene_id = sceneId,
                     scene_name = sceneName,
                     targets = mapped,
+                    command_delays_seconds = commandDelaysSeconds.mapKeys { it.key.toString() },
                 )
             )
         )
@@ -263,6 +269,8 @@ class SmartHomeWebSocketClient(
         name: String,
         iconKey: String,
         targets: Map<Int, Boolean>,
+        commandDelaysSeconds: Map<Int, Int> = emptyMap(),
+        schedule: SceneScheduleConfig? = null,
     ): Boolean {
         val mapped = targets.entries.associate { (ch, state) ->
             ch.toString() to if (state) "ON" else "OFF"
@@ -275,6 +283,17 @@ class SmartHomeWebSocketClient(
                     name = name,
                     icon = iconKey,
                     targets = mapped,
+                    command_delays_seconds = commandDelaysSeconds.mapKeys { it.key.toString() },
+                    schedule = schedule?.let {
+                        WsSceneScheduleConfig(
+                            enabled = it.enabled,
+                            start_date = it.startDate,
+                            start_time = it.startTime,
+                            end_date = it.endDate,
+                            days = it.days,
+                            timezone_id = it.timezoneId,
+                        )
+                    },
                 )
             )
         )
@@ -283,6 +302,36 @@ class SmartHomeWebSocketClient(
     fun sendSceneDelete(commandId: String, sceneId: String): Boolean {
         return sendRaw(sceneDeleteAdapter.toJson(WsSceneDelete(id = commandId, scene_id = sceneId)))
     }
+
+    fun requestRelaySchedules(requestId: String = UUID.randomUUID().toString()): Boolean =
+        sendRaw(relayScheduleListAdapter.toJson(WsRelayScheduleList(id = requestId)))
+
+    fun upsertRelaySchedule(
+        commandId: String,
+        scheduleId: String,
+        channel: Int,
+        turnOn: Boolean,
+        time: String,
+        days: List<Int>,
+        enabled: Boolean,
+        timezoneId: String = java.util.TimeZone.getDefault().id,
+    ): Boolean = sendRaw(
+        relayScheduleUpsertAdapter.toJson(
+            WsRelayScheduleUpsert(
+                id = commandId,
+                schedule_id = scheduleId,
+                channel = channel,
+                action = if (turnOn) "ON" else "OFF",
+                time = time,
+                days = days,
+                enabled = enabled,
+                timezone_id = timezoneId,
+            )
+        )
+    )
+
+    fun deleteRelaySchedule(commandId: String, scheduleId: String): Boolean =
+        sendRaw(relayScheduleDeleteAdapter.toJson(WsRelayScheduleDelete(id = commandId, schedule_id = scheduleId)))
 
     fun sendSecurityCommand(commandId: String, action: String): Boolean {
         return sendRaw(securityCommandAdapter.toJson(WsSecurityCommand(id = commandId, action = action)))
