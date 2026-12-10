@@ -12,11 +12,11 @@ permissions:
 
 jobs:
   build:
-    name: Build Signed APK
+    name: Build Signed Release APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
+      - name: Checkout source
         uses: actions/checkout@v4
 
       - name: Set up JDK 17
@@ -24,6 +24,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+
+      - name: Grant execute permission
+        run: chmod +x ./gradlew
 
       - name: Decode Android Keystore
         env:
@@ -41,15 +44,23 @@ jobs:
           KEYSTORE_PATH: ${{ runner.temp }}/smarthome-prod-release.jks
           STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
-          test -n "$STORE_PASSWORD" || exit 1
-          test -n "$KEY_PASSWORD" || exit 1
-          test -n "$KEY_ALIAS" || exit 1
-          chmod +x gradlew
+          test -n "$STORE_PASSWORD" || {
+            echo "ANDROID_KEYSTORE_PASSWORD is missing"
+            exit 1
+          }
+          test -n "$KEY_PASSWORD" || {
+            echo "ANDROID_KEY_PASSWORD is missing"
+            exit 1
+          }
+          test -n "$ANDROID_KEY_ALIAS" || {
+            echo "ANDROID_KEY_ALIAS is missing"
+            exit 1
+          }
           ./gradlew --no-daemon assembleRelease
 
-      - name: Upload APK
+      - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: SmartHome-Release-APK
