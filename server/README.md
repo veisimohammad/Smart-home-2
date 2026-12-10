@@ -1,18 +1,13 @@
-# SMART HOME – Raspberry Pi 3 Model B+ Server
+# Raspberry Pi WebSocket server
 
-## Quick Start on Raspberry Pi
+First run (Linux shell):
+
 ```bash
-cd server
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-SMARTHOME_ADMIN_PASS="your-strong-password" python3 smart_home_server.py
+export SMARTHOME_ADMIN_PASS='use-a-unique-password-at-least-12-chars'
+export SMARTHOME_MODE=simulation  # software-only test
+python3 smart_home_server.py
 ```
 
-Default WebSocket endpoint:
-`ws://<RASPBERRY_PI_IP>:8765/ws`
+For actual relay hardware, install `gpiozero`, verify the board's active-low/active-high behavior and GPIO pin mapping, then set `SMARTHOME_MODE=hardware`. Hardware mode will not silently fall back to simulation.
 
-To enable TLS (`wss://`):
-```bash
-SMARTHOME_TLS_CERT=/path/to/cert.pem SMARTHOME_TLS_KEY=/path/to/key.pem python3 smart_home_server.py
-```
+Sensor and UPS telemetry remain unavailable until physical drivers are implemented and connected.
