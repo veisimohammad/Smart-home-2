@@ -41,7 +41,10 @@ RELAY_GPIO_PINS: Dict[int, int] = {
     9: 11, 10: 5, 11: 6, 12: 13,
     13: 19, 14: 26, 15: 14, 16: 15,
 }
-ACTIVE_LOW = True  # Most opto-isolated 16-channel relay boards are active-low
+ACTIVE_LOW = True  # Verify the relay board's input polarity before hardware deployment.
+SERVER_MODE = os.environ.get("SMARTHOME_MODE", "simulation").strip().lower()
+if SERVER_MODE not in {"simulation", "hardware"}:
+    raise RuntimeError("SMARTHOME_MODE must be 'simulation' or 'hardware'")
 
 
 def pbkdf2_hex(password: str, salt_b64: str, iterations: int = 100_000) -> str:
@@ -51,21 +54,36 @@ def pbkdf2_hex(password: str, salt_b64: str, iterations: int = 100_000) -> str:
 
 
 class HardwareRelayDriver:
+    """Relay driver with explicit simulation/hardware behavior."""
     def __init__(self) -> None:
         self.devices: Dict[int, Any] = {}
-        if GPIO_AVAILABLE:
+        self.mode = SERVER_MODE
+        if self.mode == "hardware":
+            if not GPIO_AVAILABLE:
+                raise RuntimeError(
+                    "Hardware mode requested but gpiozero/RPi GPIO is unavailable. "
+                    "Install gpiozero and run on Raspberry Pi, or set SMARTHOME_MODE=simulation."
+                )
             for ch, pin in RELAY_GPIO_PINS.items():
                 self.devices[ch] = OutputDevice(pin, active_high=not ACTIVE_LOW, initial_value=False)
+
+    @property
+    def is_simulation(self) -> bool:
+        return self.mode == "simulation"
 
     def apply(self, channel: int, turn_on: bool) -> bool:
         if channel not in range(1, 17):
             return False
-        if GPIO_AVAILABLE and channel in self.devices:
-            if turn_on:
-                self.devices[channel].on()
-            else:
-                self.devices[channel].off()
-        return True
+        if self.is_simulation:
+            return True
+        device = self.devices.get(channel)
+        if device is None:
+            return False
+        try:
+            device.on() if turn_on else device.off()
+            return True
+        except Exception:
+            return False
 
 
 class SmartHomeServerState:
@@ -83,24 +101,22 @@ class SmartHomeServerState:
             "updated_by": "system",
             "updated_at": int(time.time() * 1000),
         }
+        # Physical sensor and UPS drivers are not configured yet: expose unknown/offline.
         self.sensors: List[Dict[str, Any]] = [
-            {"id": "sen_door_1", "name": "سنسور درب ورودی", "category": "door", "location": "ورودی اصلی", "value": "بسته", "unit": "", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_win_1", "name": "سنسور پنجره پذیرایی", "category": "window", "location": "پذیرایی", "value": "بسته", "unit": "", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_temp_1", "name": "دماسنج سالن", "category": "temperature", "location": "سالن اصلی", "value": "23.5", "unit": "°C", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_hum_1", "name": "رطوبت‌سنج سالن", "category": "humidity", "location": "سالن اصلی", "value": "42", "unit": "%", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_water_1", "name": "نشت آب آشپزخانه", "category": "water_leak", "location": "آشپزخانه", "value": "خشک", "unit": "", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_smoke_1", "name": "سنسور دود پارکینگ", "category": "smoke", "location": "پارکینگ", "value": "عادی", "unit": "ppm", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
-            {"id": "sen_fire_1", "name": "اعلام حریق موتورخانه", "category": "fire", "location": "موتورخانه", "value": "عادی", "unit": "", "online": True, "alert": False, "updated_at": int(time.time() * 1000)},
+            {"id": "sen_door_1", "name": "سنسور درب ورودی", "category": "door", "location": "ورودی اصلی", "value": None, "unit": "", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_win_1", "name": "سنسور پنجره پذیرایی", "category": "window", "location": "پذیرایی", "value": None, "unit": "", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_temp_1", "name": "دماسنج سالن", "category": "temperature", "location": "سالن اصلی", "value": None, "unit": "°C", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_hum_1", "name": "رطوبت‌سنج سالن", "category": "humidity", "location": "سالن اصلی", "value": None, "unit": "%", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_water_1", "name": "نشت آب آشپزخانه", "category": "water_leak", "location": "آشپزخانه", "value": None, "unit": "", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_smoke_1", "name": "سنسور دود پارکینگ", "category": "smoke", "location": "پارکینگ", "value": None, "unit": "ppm", "online": False, "alert": False, "updated_at": None},
+            {"id": "sen_fire_1", "name": "اعلام حریق موتورخانه", "category": "fire", "location": "موتورخانه", "value": None, "unit": "", "online": False, "alert": False, "updated_at": None},
         ]
         self.power: Dict[str, Any] = {
-            "grid_online": True,
-            "ups_supported": True,
-            "ups_on_battery": False,
-            "ups_battery_percent": 98,
-            "ups_load_percent": 22,
-            "voltage": 223.4,
-            "updated_at": int(time.time() * 1000),
+            "grid_online": None, "ups_supported": False, "ups_on_battery": None,
+            "ups_battery_percent": None, "ups_load_percent": None,
+            "voltage": None, "updated_at": None,
         }
+        self.scenes: Dict[str, Dict[str, Any]] = {}
         self.users: Dict[str, Dict[str, Any]] = {}
         self.logs: List[Dict[str, Any]] = []
         self.clients: Dict[Any, Dict[str, Any]] = {}
@@ -123,6 +139,11 @@ class SmartHomeServerState:
         if USERS_FILE.exists():
             self.users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
         else:
+            admin_password = os.environ.get("SMARTHOME_ADMIN_PASS", "")
+            if len(admin_password) < 12:
+                raise RuntimeError(
+                    "First-run setup requires SMARTHOME_ADMIN_PASS with at least 12 characters."
+                )
             admin_salt = base64.b64encode(secrets.token_bytes(16)).decode("ascii")
             self.users = {
                 "admin": {
@@ -131,7 +152,7 @@ class SmartHomeServerState:
                     "display_name": "مدیر سیستم",
                     "role": "admin",
                     "salt": admin_salt,
-                    "password_hash": pbkdf2_hex(os.environ.get("SMARTHOME_ADMIN_PASS", "admin1234"), admin_salt),
+                    "password_hash": pbkdf2_hex(admin_password, admin_salt),
                     "can_control_relays": True,
                     "can_execute_scenes": True,
                     "can_manage_security": True,
@@ -144,12 +165,19 @@ class SmartHomeServerState:
 
         if LOGS_FILE.exists():
             self.logs = json.loads(LOGS_FILE.read_text(encoding="utf-8"))
+        if SCENES_FILE.exists():
+            loaded_scenes = json.loads(SCENES_FILE.read_text(encoding="utf-8"))
+            if isinstance(loaded_scenes, dict):
+                self.scenes = loaded_scenes
 
     def save_persistent_state(self) -> None:
         STATE_FILE.write_text(
             json.dumps({"relays": list(self.relays.values()), "security": self.security}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
+
+    def save_scenes(self) -> None:
+        SCENES_FILE.write_text(json.dumps(self.scenes, ensure_ascii=False, indent=2), encoding="utf-8")
 
     def append_log(self, event_type: str, title: str, details: str, actor: Optional[str] = None, channel: Optional[int] = None) -> Dict[str, Any]:
         entry = {
@@ -260,6 +288,7 @@ async def handle_client(ws: Any) -> None:
                     "updated_by": state.security["updated_by"],
                     "updated_at": state.security["updated_at"],
                     "power": state.power,
+                    "hardware": {"mode": state.driver.mode, "simulation": state.driver.is_simulation, "gpio_available": GPIO_AVAILABLE},
                     "users": [
                         {k: v for k, v in u.items() if k not in ("password_hash", "salt")}
                         for u in state.users.values()
@@ -272,68 +301,103 @@ async def handle_client(ws: Any) -> None:
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": msg.get("channel"), "success": False, "error": "عدم دسترسی کنترل رله"}))
                     continue
                 device = msg.get("device")
-                action = (msg.get("action") or "").upper()
+                action = str(msg.get("action") or "").upper()
+                if action not in {"ON", "OFF"}:
+                    await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "success": False, "error": "فرمان نامعتبر است؛ فقط ON یا OFF پذیرفته می‌شود."}))
+                    continue
                 turn_on = action == "ON"
                 now = int(time.time() * 1000)
-
                 if device == "relay":
-                    ch = int(msg.get("channel", 0))
-                    if state.driver.apply(ch, turn_on):
-                        state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
-                        state.save_persistent_state()
-                        log = state.append_log("relay_change", f"RELAY_{ch:02d} -> {action}", f"توسط {actor}", actor, ch)
-                        await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "state": action, "success": True, "updated_at": now}))
-                        await state.broadcast({"type": "relay_update", "channel": ch, "state": action, "updated_at": now})
-                        await state.broadcast({"type": "event_log", "log": log})
-                    else:
-                        await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "success": False, "error": "شماره کانال نامعتبر است."}))
-
+                    try:
+                        ch = int(msg.get("channel", 0))
+                    except (TypeError, ValueError):
+                        ch = 0
+                    if not state.driver.apply(ch, turn_on):
+                        await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "success": False, "error": "کانال نامعتبر است یا درایور سخت‌افزار اجرا نکرد."}))
+                        continue
+                    state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
+                    state.save_persistent_state()
+                    log = state.append_log("relay_change", f"RELAY_{ch:02d} -> {action}", f"توسط {actor}", actor, ch)
+                    await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "state": action, "success": True, "simulated": state.driver.is_simulation, "updated_at": now}))
+                    await state.broadcast({"type": "relay_update", "channel": ch, "state": action, "updated_at": now, "simulated": state.driver.is_simulation})
+                    await state.broadcast({"type": "event_log", "log": log})
                 elif device == "relay_all":
                     results = []
                     for ch in range(1, 17):
                         ok = state.driver.apply(ch, turn_on)
                         if ok:
                             state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
-                        results.append({"channel": ch, "state": action, "success": ok})
+                        results.append({"channel": ch, "state": action if ok else state.relays[ch]["state"], "success": ok, "simulated": state.driver.is_simulation})
                     state.save_persistent_state()
                     state.append_log("relay_change", f"فرمان گروهی -> {action}", f"توسط {actor}", actor)
                     await ws.send(json.dumps({"type": "batch_command_ack", "id": msg.get("id"), "results": results}))
                     await state.broadcast({"type": "status_response", "relays": list(state.relays.values())})
+                else:
+                    await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "success": False, "error": "نوع دستگاه نامعتبر است."}))
+
+            elif mtype == "scene_upsert":
+                if not session["user"].get("can_execute_scenes", False):
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
+                    continue
+                scene_id, name, targets = str(msg.get("scene_id") or "").strip(), str(msg.get("name") or "").strip(), msg.get("targets")
+                if not scene_id or not name or not isinstance(targets, dict) or not targets:
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اطلاعات سناریو ناقص است."}))
+                    continue
+                normalized, valid = {}, True
+                for ch_raw, act_raw in targets.items():
+                    try: ch = int(ch_raw)
+                    except (TypeError, ValueError):
+                        valid = False
+                        break
+                    act = str(act_raw).upper()
+                    if ch not in range(1, 17) or act not in {"ON", "OFF", "TRUE", "FALSE"}:
+                        valid = False
+                        break
+                    normalized[str(ch)] = "ON" if act in {"ON", "TRUE"} else "OFF"
+                if not valid:
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "کانال یا وضعیت رله نامعتبر است."}))
+                    continue
+                state.scenes[scene_id] = {"scene_id": scene_id, "name": name, "icon": str(msg.get("icon") or "home"), "targets": normalized, "updated_at": int(time.time() * 1000)}
+                state.save_scenes()
+                await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": True, "scene_id": scene_id}))
+
+            elif mtype == "scene_delete":
+                if not session["user"].get("can_execute_scenes", False):
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
+                    continue
+                scene_id = str(msg.get("scene_id") or "").strip()
+                existed = state.scenes.pop(scene_id, None) is not None
+                if existed: state.save_scenes()
+                await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": existed, "scene_id": scene_id, "error": None if existed else "سناریو یافت نشد."}))
 
             elif mtype == "scene_execute":
+                if not session["user"].get("can_execute_scenes", False):
+                    await ws.send(json.dumps({"type": "scene_result", "id": msg.get("id"), "scene_id": msg.get("scene_id"), "total": 0, "succeeded_channels": [], "failed_channels": [], "error": "اجازه اجرای سناریو را ندارید."}))
+                    continue
                 targets = msg.get("targets", {})
+                if not isinstance(targets, dict) or not targets:
+                    await ws.send(json.dumps({"type": "scene_result", "id": msg.get("id"), "scene_id": msg.get("scene_id"), "total": 0, "succeeded_channels": [], "failed_channels": [], "error": "سناریو فاقد فرمان معتبر است."}))
+                    continue
+                validated = {}
+                for raw_ch, raw_act in targets.items():
+                    try: ch = int(raw_ch)
+                    except (TypeError, ValueError): continue
+                    act = str(raw_act).upper()
+                    if ch in range(1, 17) and act in {"ON", "OFF", "TRUE", "FALSE"}:
+                        validated[ch] = act in {"ON", "TRUE"}
                 succeeded, failed = [], []
-                total = len(targets)
                 now = int(time.time() * 1000)
-                for idx, (ch_str, act) in enumerate(targets.items(), start=1):
-                    ch = int(ch_str)
-                    turn_on = str(act).upper() == "ON"
+                for idx, (ch, turn_on) in enumerate(validated.items(), start=1):
                     if state.driver.apply(ch, turn_on):
                         state.relays[ch] = {"channel": ch, "state": "ON" if turn_on else "OFF", "updated_at": now}
                         succeeded.append(ch)
-                    else:
-                        failed.append(ch)
-                    await ws.send(json.dumps({
-                        "type": "scene_progress",
-                        "scene_id": msg.get("scene_id"),
-                        "scene_name": msg.get("scene_name"),
-                        "completed": idx,
-                        "total": total,
-                        "succeeded_channels": succeeded,
-                        "failed_channels": failed,
-                    }))
+                    else: failed.append(ch)
+                    await ws.send(json.dumps({"type": "scene_progress", "scene_id": msg.get("scene_id"), "scene_name": msg.get("scene_name"), "completed": idx, "total": len(targets), "succeeded_channels": succeeded, "failed_channels": failed}))
                     await asyncio.sleep(0.05)
+                failed.extend([-1] * (len(targets) - len(validated)))
                 state.save_persistent_state()
                 state.append_log("scene_execution", f"سناریو: {msg.get('scene_name')}", f"موفق: {len(succeeded)}، ناموفق: {len(failed)}", actor)
-                await ws.send(json.dumps({
-                    "type": "scene_result",
-                    "scene_id": msg.get("scene_id"),
-                    "scene_name": msg.get("scene_name"),
-                    "total": total,
-                    "succeeded_channels": succeeded,
-                    "failed_channels": failed,
-                    "relays": list(state.relays.values()),
-                }))
+                await ws.send(json.dumps({"type": "scene_result", "id": msg.get("id"), "scene_id": msg.get("scene_id"), "scene_name": msg.get("scene_name"), "total": len(targets), "succeeded_channels": succeeded, "failed_channels": failed, "relays": list(state.relays.values()), "simulated": state.driver.is_simulation}))
 
             elif mtype == "security_command":
                 if role != "admin":
