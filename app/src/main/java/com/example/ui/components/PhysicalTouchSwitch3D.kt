@@ -194,7 +194,7 @@ fun RelayWallSwitchCard(
         else -> strings.stateOff
     }
 
-    val cdText = "${relay.code} ${relay.customName} - $stateLabel"
+    val cdText = "${relay.customName} - $stateLabel"
 
     Box(
         modifier = modifier
@@ -287,14 +287,6 @@ fun RelayWallSwitchCard(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
-                        Text(
-                            text = relay.code,
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontFamily = JetBrainsMonoFamily,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = if (isOn) smartColors.primaryAccent else smartColors.textMuted,
-                        )
                         if (relay.isSynced) {
                             Icon(
                                 imageVector = Icons.Rounded.Sync,
