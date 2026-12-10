@@ -60,7 +60,7 @@ fun UsersScreen(
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
-    val isAdmin = authSession.role == UserRole.ADMIN || authSession.canManageUsers
+    val isAdmin = !authSession.isOfflinePreview && (authSession.role == UserRole.ADMIN || authSession.canManageUsers)
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var editingUser by remember { mutableStateOf<UserAccount?>(null) }
