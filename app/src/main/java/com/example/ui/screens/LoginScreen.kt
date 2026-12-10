@@ -133,7 +133,7 @@ fun LoginScreen(
                     )
                     Spacer(modifier = Modifier.size(6.dp))
                     Text(
-                        text = "${serverConfig.host}:${serverConfig.port}",
+                        text = strings.serverSettingsButton,
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
                         color = smartColors.primaryAccent,
                     )
