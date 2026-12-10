@@ -47,6 +47,17 @@ data class WsSceneExecute(
     val scene_id: String,
     val scene_name: String,
     val targets: Map<String, String>,
+    val command_delays_seconds: Map<String, Int> = emptyMap(),
+)
+
+@JsonClass(generateAdapter = true)
+data class WsSceneScheduleConfig(
+    val enabled: Boolean = false,
+    val start_date: String = "",
+    val start_time: String = "",
+    val end_date: String = "",
+    val days: List<Int> = emptyList(),
+    val timezone_id: String = "UTC",
 )
 
 @JsonClass(generateAdapter = true)
@@ -57,6 +68,8 @@ data class WsSceneUpsert(
     val name: String,
     val icon: String,
     val targets: Map<String, String>,
+    val command_delays_seconds: Map<String, Int> = emptyMap(),
+    val schedule: WsSceneScheduleConfig? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -85,6 +98,43 @@ data class WsUserCommand(
     val password_hash: String? = null,
     val salt: String? = null,
     val is_active: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsRelayScheduleUpsert(
+    val type: String = "relay_schedule_upsert",
+    val id: String,
+    val schedule_id: String,
+    val channel: Int,
+    val action: String,
+    val time: String,
+    val days: List<Int>,
+    val enabled: Boolean = true,
+    val timezone_id: String = "UTC",
+)
+
+@JsonClass(generateAdapter = true)
+data class WsRelayScheduleDelete(
+    val type: String = "relay_schedule_delete",
+    val id: String,
+    val schedule_id: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsRelayScheduleList(
+    val type: String = "relay_schedule_list",
+    val id: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsRelayScheduleDto(
+    val schedule_id: String,
+    val channel: Int,
+    val action: String,
+    val time: String,
+    val days: List<Int> = emptyList(),
+    val enabled: Boolean = true,
+    val timezone_id: String = "UTC",
 )
 
 @JsonClass(generateAdapter = true)
@@ -182,6 +232,7 @@ data class WsIncomingEnvelope(
     val state: String? = null,
     val updated_at: Long? = null,
     val relays: List<WsRelayDto>? = null,
+    val schedules: List<WsRelayScheduleDto>? = null,
     val results: List<WsBatchChannelResult>? = null,
     // Scene
     val scene_id: String? = null,
