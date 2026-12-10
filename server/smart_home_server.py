@@ -9,6 +9,7 @@ Supports:
 """
 
 import asyncio
+import contextlib
 import base64
 import hashlib
 import json
@@ -17,6 +18,8 @@ import secrets
 import ssl
 import time
 import uuid
+from datetime import datetime
+from zoneinfo import ZoneInfo
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -33,6 +36,7 @@ STATE_FILE = DATA_DIR / "relay_state.json"
 USERS_FILE = DATA_DIR / "users.json"
 SCENES_FILE = DATA_DIR / "scenes.json"
 LOGS_FILE = DATA_DIR / "event_logs.json"
+RELAY_SCHEDULES_FILE = DATA_DIR / "relay_schedules.json"
 
 # BCM GPIO pin mapping for 16-channel relay board on Raspberry Pi 3 Model B+
 RELAY_GPIO_PINS: Dict[int, int] = {
@@ -117,6 +121,7 @@ class SmartHomeServerState:
             "voltage": None, "updated_at": None,
         }
         self.scenes: Dict[str, Dict[str, Any]] = {}
+        self.relay_schedules: Dict[str, Dict[str, Any]] = {}
         self.users: Dict[str, Dict[str, Any]] = {}
         self.logs: List[Dict[str, Any]] = []
         self.clients: Dict[Any, Dict[str, Any]] = {}
@@ -169,6 +174,10 @@ class SmartHomeServerState:
             loaded_scenes = json.loads(SCENES_FILE.read_text(encoding="utf-8"))
             if isinstance(loaded_scenes, dict):
                 self.scenes = loaded_scenes
+        if RELAY_SCHEDULES_FILE.exists():
+            loaded_schedules = json.loads(RELAY_SCHEDULES_FILE.read_text(encoding="utf-8"))
+            if isinstance(loaded_schedules, dict):
+                self.relay_schedules = loaded_schedules
 
     def save_persistent_state(self) -> None:
         STATE_FILE.write_text(
@@ -178,6 +187,12 @@ class SmartHomeServerState:
 
     def save_scenes(self) -> None:
         SCENES_FILE.write_text(json.dumps(self.scenes, ensure_ascii=False, indent=2), encoding="utf-8")
+
+    def save_relay_schedules(self) -> None:
+        RELAY_SCHEDULES_FILE.write_text(
+            json.dumps(self.relay_schedules, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
 
     def append_log(self, event_type: str, title: str, details: str, actor: Optional[str] = None, channel: Optional[int] = None) -> Dict[str, Any]:
         entry = {
@@ -210,6 +225,67 @@ class SmartHomeServerState:
 
 
 state = SmartHomeServerState()
+
+
+async def execute_scene_for_client(
+    ws: Any,
+    request_id: str,
+    scene_id: str,
+    scene_name: str,
+    targets: Dict[int, bool],
+    delays: Dict[int, int],
+    actor: str,
+) -> None:
+    ordered_targets = sorted(targets.items(), key=lambda item: (delays.get(item[0], 0), item[0]))
+    succeeded, failed = [], []
+    elapsed_delay = 0
+    for idx, (channel, turn_on) in enumerate(ordered_targets, start=1):
+        requested_delay = delays.get(channel, 0)
+        wait_seconds = max(0, requested_delay - elapsed_delay)
+        if wait_seconds:
+            await asyncio.sleep(wait_seconds)
+        elapsed_delay = max(elapsed_delay, requested_delay)
+        action = "ON" if turn_on else "OFF"
+        now = int(time.time() * 1000)
+        if state.driver.apply(channel, turn_on):
+            state.relays[channel] = {"channel": channel, "state": action, "updated_at": now}
+            succeeded.append(channel)
+        else:
+            failed.append(channel)
+        try:
+            await ws.send(json.dumps({
+                "type": "scene_progress",
+                "id": request_id,
+                "scene_id": scene_id,
+                "scene_name": scene_name,
+                "completed": idx,
+                "total": len(ordered_targets),
+                "succeeded_channels": succeeded,
+                "failed_channels": failed,
+            }))
+        except Exception:
+            pass
+    state.save_persistent_state()
+    state.append_log(
+        "scene_execution",
+        f"سناریو: {scene_name}",
+        f"موفق: {len(succeeded)}، ناموفق: {len(failed)}",
+        actor,
+    )
+    try:
+        await ws.send(json.dumps({
+            "type": "scene_result",
+            "id": request_id,
+            "scene_id": scene_id,
+            "scene_name": scene_name,
+            "total": len(ordered_targets),
+            "succeeded_channels": succeeded,
+            "failed_channels": failed,
+            "relays": list(state.relays.values()),
+            "simulated": state.driver.is_simulation,
+        }))
+    except Exception:
+        pass
 
 
 async def handle_client(ws: Any) -> None:
@@ -335,6 +411,66 @@ async def handle_client(ws: Any) -> None:
                 else:
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "success": False, "error": "نوع دستگاه نامعتبر است."}))
 
+            elif mtype == "relay_schedule_list":
+                await ws.send(json.dumps({
+                    "type": "relay_schedules",
+                    "id": msg.get("id"),
+                    "schedules": list(state.relay_schedules.values()),
+                }, ensure_ascii=False))
+
+            elif mtype == "relay_schedule_upsert":
+                if not session["user"].get("can_control_relays", False):
+                    await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت زمان‌بندی رله‌ها را ندارید."}))
+                    continue
+                schedule_id = str(msg.get("schedule_id") or "").strip()
+                try:
+                    channel = int(msg.get("channel"))
+                except (TypeError, ValueError):
+                    channel = 0
+                action = str(msg.get("action") or "").upper()
+                clock = str(msg.get("time") or "")
+                days = msg.get("days")
+                enabled = bool(msg.get("enabled", True))
+                try:
+                    datetime.strptime(clock, "%H:%M")
+                except ValueError:
+                    clock = ""
+                valid_days = isinstance(days, list) and all(isinstance(d, int) and 0 <= d <= 6 for d in days)
+                timezone_id = str(msg.get("timezone_id") or "UTC")
+                try:
+                    ZoneInfo(timezone_id)
+                except Exception:
+                    timezone_id = ""
+                if not schedule_id or channel not in range(1, 17) or action not in {"ON", "OFF"} or not clock or not valid_days or not days or not timezone_id:
+                    await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": False, "error": "اطلاعات زمان‌بندی نامعتبر است؛ کانال، فرمان، ساعت و روزها را بررسی کنید."}))
+                    continue
+                previous = state.relay_schedules.get(schedule_id, {})
+                state.relay_schedules[schedule_id] = {
+                    "schedule_id": schedule_id,
+                    "channel": channel,
+                    "action": action,
+                    "time": clock,
+                    "days": sorted(set(days)),
+                    "enabled": enabled,
+                    "timezone_id": timezone_id,
+                    "last_run_key": previous.get("last_run_key"),
+                    "updated_at": int(time.time() * 1000),
+                }
+                state.save_relay_schedules()
+                await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": True, "schedule_id": schedule_id}))
+                await ws.send(json.dumps({"type": "relay_schedules", "schedules": list(state.relay_schedules.values())}, ensure_ascii=False))
+
+            elif mtype == "relay_schedule_delete":
+                if not session["user"].get("can_control_relays", False):
+                    await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت زمان‌بندی رله‌ها را ندارید."}))
+                    continue
+                schedule_id = str(msg.get("schedule_id") or "").strip()
+                existed = state.relay_schedules.pop(schedule_id, None) is not None
+                if existed:
+                    state.save_relay_schedules()
+                await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": existed, "schedule_id": schedule_id}))
+                await ws.send(json.dumps({"type": "relay_schedules", "schedules": list(state.relay_schedules.values())}, ensure_ascii=False))
+
             elif mtype == "scene_upsert":
                 if not session["user"].get("can_execute_scenes", False):
                     await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
@@ -357,7 +493,61 @@ async def handle_client(ws: Any) -> None:
                 if not valid:
                     await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "کانال یا وضعیت رله نامعتبر است."}))
                     continue
-                state.scenes[scene_id] = {"scene_id": scene_id, "name": name, "icon": str(msg.get("icon") or "home"), "targets": normalized, "updated_at": int(time.time() * 1000)}
+                delays_raw = msg.get("command_delays_seconds") or {}
+                delays: Dict[str, int] = {}
+                if not isinstance(delays_raw, dict):
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "زمان اجرای فرمان‌های سناریو نامعتبر است."}))
+                    continue
+                delays_valid = True
+                for raw_ch, raw_delay in delays_raw.items():
+                    try:
+                        delay_seconds = int(raw_delay)
+                        delay_channel = int(raw_ch)
+                    except (TypeError, ValueError):
+                        delays_valid = False
+                        break
+                    if delay_channel not in range(1, 17) or delay_seconds < 0 or delay_seconds > 86400:
+                        delays_valid = False
+                        break
+                    delays[str(delay_channel)] = delay_seconds
+                if not delays_valid:
+                    await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "تاخیر فرمان باید بین صفر تا ۸۶۴۰۰ ثانیه باشد."}))
+                    continue
+
+                schedule_raw = msg.get("schedule") or {}
+                if not isinstance(schedule_raw, dict):
+                    schedule_raw = {}
+                schedule = {
+                    "enabled": bool(schedule_raw.get("enabled", False)),
+                    "start_date": str(schedule_raw.get("start_date") or ""),
+                    "start_time": str(schedule_raw.get("start_time") or ""),
+                    "end_date": str(schedule_raw.get("end_date") or ""),
+                    "days": schedule_raw.get("days") or [],
+                    "timezone_id": str(schedule_raw.get("timezone_id") or "UTC"),
+                    "last_run_key": state.scenes.get(scene_id, {}).get("schedule", {}).get("last_run_key"),
+                }
+                if schedule["enabled"]:
+                    try:
+                        ZoneInfo(schedule["timezone_id"])
+                        start_day = datetime.strptime(schedule["start_date"], "%Y-%m-%d").date()
+                        end_day = datetime.strptime(schedule["end_date"], "%Y-%m-%d").date()
+                        datetime.strptime(schedule["start_time"], "%H:%M")
+                        valid_scene_days = isinstance(schedule["days"], list) and bool(schedule["days"]) and all(isinstance(d, int) and 0 <= d <= 6 for d in schedule["days"])
+                        if end_day < start_day or not valid_scene_days:
+                            raise ValueError("invalid date range or weekdays")
+                    except Exception:
+                        await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "تاریخ، ساعت یا روزهای زمان‌بندی سناریو نامعتبر است."}))
+                        continue
+                    schedule["days"] = sorted(set(schedule["days"]))
+                state.scenes[scene_id] = {
+                    "scene_id": scene_id,
+                    "name": name,
+                    "icon": str(msg.get("icon") or "home"),
+                    "targets": normalized,
+                    "command_delays_seconds": delays,
+                    "schedule": schedule,
+                    "updated_at": int(time.time() * 1000),
+                }
                 state.save_scenes()
                 await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": True, "scene_id": scene_id}))
 
@@ -385,19 +575,28 @@ async def handle_client(ws: Any) -> None:
                     act = str(raw_act).upper()
                     if ch in range(1, 17) and act in {"ON", "OFF", "TRUE", "FALSE"}:
                         validated[ch] = act in {"ON", "TRUE"}
-                succeeded, failed = [], []
-                now = int(time.time() * 1000)
-                for idx, (ch, turn_on) in enumerate(validated.items(), start=1):
-                    if state.driver.apply(ch, turn_on):
-                        state.relays[ch] = {"channel": ch, "state": "ON" if turn_on else "OFF", "updated_at": now}
-                        succeeded.append(ch)
-                    else: failed.append(ch)
-                    await ws.send(json.dumps({"type": "scene_progress", "scene_id": msg.get("scene_id"), "scene_name": msg.get("scene_name"), "completed": idx, "total": len(targets), "succeeded_channels": succeeded, "failed_channels": failed}))
-                    await asyncio.sleep(0.05)
-                failed.extend([-1] * (len(targets) - len(validated)))
-                state.save_persistent_state()
-                state.append_log("scene_execution", f"سناریو: {msg.get('scene_name')}", f"موفق: {len(succeeded)}، ناموفق: {len(failed)}", actor)
-                await ws.send(json.dumps({"type": "scene_result", "id": msg.get("id"), "scene_id": msg.get("scene_id"), "scene_name": msg.get("scene_name"), "total": len(targets), "succeeded_channels": succeeded, "failed_channels": failed, "relays": list(state.relays.values()), "simulated": state.driver.is_simulation}))
+                delays_raw = msg.get("command_delays_seconds") or {}
+                delays: Dict[int, int] = {}
+                if isinstance(delays_raw, dict):
+                    for raw_ch, raw_delay in delays_raw.items():
+                        try:
+                            ch_delay = int(raw_ch)
+                            seconds = int(raw_delay)
+                            if ch_delay in validated and 0 <= seconds <= 86400:
+                                delays[ch_delay] = seconds
+                        except (TypeError, ValueError):
+                            pass
+                asyncio.create_task(
+                    execute_scene_for_client(
+                        ws=ws,
+                        request_id=str(msg.get("id") or ""),
+                        scene_id=str(msg.get("scene_id") or ""),
+                        scene_name=str(msg.get("scene_name") or ""),
+                        targets=validated,
+                        delays=delays,
+                        actor=actor,
+                    )
+                )
 
             elif mtype == "security_command":
                 if role != "admin":
@@ -485,6 +684,160 @@ async def handle_client(ws: Any) -> None:
         state.clients.pop(ws, None)
 
 
+async def relay_schedule_loop() -> None:
+    """Execute persisted relay schedules on the Pi, independent of the mobile app."""
+    while True:
+        try:
+            changed = False
+            for schedule in list(state.relay_schedules.values()):
+                if not schedule.get("enabled", True):
+                    continue
+                try:
+                    zone = ZoneInfo(schedule.get("timezone_id") or "UTC")
+                except Exception:
+                    continue
+                now = datetime.now(zone)
+                weekday = now.weekday()  # Monday=0 ... Sunday=6
+                clock = now.strftime("%H:%M")
+                date_key = now.date().isoformat()
+                if schedule.get("time") != clock or weekday not in schedule.get("days", []):
+                    continue
+                run_key = f"{date_key}T{clock}"
+                if schedule.get("last_run_key") == run_key:
+                    continue
+                channel = int(schedule.get("channel", 0))
+                action = str(schedule.get("action", "")).upper()
+                if channel not in range(1, 17) or action not in {"ON", "OFF"}:
+                    continue
+                success = state.driver.apply(channel, action == "ON")
+                if success:
+                    state.relays[channel] = {
+                        "channel": channel,
+                        "state": action,
+                        "updated_at": int(time.time() * 1000),
+                    }
+                    state.save_persistent_state()
+                    state.append_log(
+                        "relay_change",
+                        f"زمان‌بندی رله {channel:02d} -> {action}",
+                        f"اجرای خودکار در ساعت {clock}",
+                        actor="scheduler",
+                        channel=channel,
+                    )
+                    await state.broadcast({
+                        "type": "relay_update",
+                        "channel": channel,
+                        "state": action,
+                        "updated_at": int(time.time() * 1000),
+                        "scheduled": True,
+                        "simulated": state.driver.is_simulation,
+                    })
+                schedule["last_run_key"] = run_key
+                changed = True
+            if changed:
+                state.save_relay_schedules()
+        except Exception as exc:
+            print(f"Relay scheduler error: {exc}")
+        await asyncio.sleep(5)
+
+
+async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
+    targets = scene.get("targets") or {}
+    delays = scene.get("command_delays_seconds") or {}
+    normalized: Dict[int, bool] = {}
+    for raw_channel, raw_action in targets.items():
+        try:
+            channel = int(raw_channel)
+            action = str(raw_action).upper()
+        except (TypeError, ValueError):
+            continue
+        if channel in range(1, 17) and action in {"ON", "OFF"}:
+            normalized[channel] = action == "ON"
+    ordered = sorted(
+        normalized.items(),
+        key=lambda item: (int(delays.get(str(item[0]), 0) or 0), item[0]),
+    )
+    elapsed_delay = 0
+    succeeded, failed = [], []
+    for channel, turn_on in ordered:
+        try:
+            requested_delay = max(0, min(86400, int(delays.get(str(channel), 0) or 0)))
+        except (TypeError, ValueError):
+            requested_delay = 0
+        wait_seconds = max(0, requested_delay - elapsed_delay)
+        if wait_seconds:
+            await asyncio.sleep(wait_seconds)
+        elapsed_delay = max(elapsed_delay, requested_delay)
+        action = "ON" if turn_on else "OFF"
+        if state.driver.apply(channel, turn_on):
+            state.relays[channel] = {
+                "channel": channel,
+                "state": action,
+                "updated_at": int(time.time() * 1000),
+            }
+            succeeded.append(channel)
+            await state.broadcast({
+                "type": "relay_update",
+                "channel": channel,
+                "state": action,
+                "updated_at": int(time.time() * 1000),
+                "scheduled_scene": scene.get("scene_id"),
+                "simulated": state.driver.is_simulation,
+            })
+        else:
+            failed.append(channel)
+    state.save_persistent_state()
+    state.append_log(
+        "scene_execution",
+        f"اجرای زمان‌بندی‌شده سناریو: {scene.get('name', scene.get('scene_id'))}",
+        f"موفق: {len(succeeded)}، ناموفق: {len(failed)}، نوبت: {run_key}",
+        actor="scheduler",
+    )
+
+
+async def scene_schedule_loop() -> None:
+    """Execute saved scene schedules on the Pi, even when no phone is connected."""
+    while True:
+        try:
+            changed = False
+            for scene in list(state.scenes.values()):
+                schedule = scene.get("schedule") or {}
+                if not schedule.get("enabled", False):
+                    continue
+                try:
+                    zone = ZoneInfo(schedule.get("timezone_id") or "UTC")
+                    now = datetime.now(zone)
+                    today = now.date()
+                    clock = now.strftime("%H:%M")
+                    weekday = now.weekday()
+                    date_key = today.isoformat()
+                    start_date = datetime.strptime(schedule.get("start_date", ""), "%Y-%m-%d").date()
+                    end_date = datetime.strptime(schedule.get("end_date", ""), "%Y-%m-%d").date()
+                except Exception:
+                    schedule["enabled"] = False
+                    changed = True
+                    continue
+                if today > end_date:
+                    schedule["enabled"] = False
+                    changed = True
+                    continue
+                if today < start_date or weekday not in schedule.get("days", []):
+                    continue
+                if clock != schedule.get("start_time"):
+                    continue
+                run_key = f"{date_key}T{clock}"
+                if schedule.get("last_run_key") == run_key:
+                    continue
+                schedule["last_run_key"] = run_key
+                changed = True
+                asyncio.create_task(execute_scheduled_scene(dict(scene), run_key))
+            if changed:
+                state.save_scenes()
+        except Exception as exc:
+            print(f"Scene scheduler error: {exc}")
+        await asyncio.sleep(5)
+
+
 async def main() -> None:
     host = os.environ.get("SMARTHOME_HOST", "0.0.0.0")
     port = int(os.environ.get("SMARTHOME_PORT", "8765"))
@@ -497,7 +850,18 @@ async def main() -> None:
 
     print(f"SMART HOME Raspberry Pi WebSocket Server listening on {host}:{port}/ws (GPIO={GPIO_AVAILABLE})")
     async with websockets.serve(handle_client, host, port, ssl=ssl_ctx):
-        await asyncio.Future()
+        scheduler_tasks = [
+            asyncio.create_task(relay_schedule_loop()),
+            asyncio.create_task(scene_schedule_loop()),
+        ]
+        try:
+            await asyncio.Future()
+        finally:
+            for task in scheduler_tasks:
+                task.cancel()
+            for task in scheduler_tasks:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
 
 
 if __name__ == "__main__":
