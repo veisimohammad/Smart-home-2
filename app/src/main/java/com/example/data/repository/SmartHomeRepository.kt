@@ -21,7 +21,9 @@ import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.PowerTelemetry
 import com.example.domain.model.RelayChannel
 import com.example.domain.model.RelayIconType
+import com.example.domain.model.RelaySchedule
 import com.example.domain.model.SceneExecutionProgress
+import com.example.domain.model.SceneScheduleConfig
 import com.example.domain.model.SecurityAlert
 import com.example.domain.model.SecurityArmMode
 import com.example.domain.model.SecurityStatus
@@ -68,6 +70,10 @@ class SmartHomeRepository(
     private val targetsMapAdapter = moshi.adapter<Map<String, Boolean>>(
         Types.newParameterizedType(Map::class.java, String::class.java, Boolean::class.javaObjectType)
     )
+    private val delaysMapAdapter = moshi.adapter<Map<String, Int>>(
+        Types.newParameterizedType(Map::class.java, String::class.java, Int::class.javaObjectType)
+    )
+    private val sceneScheduleAdapter = moshi.adapter(SceneScheduleConfig::class.java)
 
     private data class ConfirmedRelayState(
         val confirmedState: Boolean? = null,
@@ -99,6 +105,9 @@ class SmartHomeRepository(
 
     private val _sceneProgress = MutableStateFlow<SceneExecutionProgress?>(null)
     val sceneProgress: StateFlow<SceneExecutionProgress?> = _sceneProgress.asStateFlow()
+
+    private val _relaySchedules = MutableStateFlow<List<RelaySchedule>>(emptyList())
+    val relaySchedules: StateFlow<List<RelaySchedule>> = _relaySchedules.asStateFlow()
 
     private val _operationBannerMessage = MutableStateFlow<String?>(null)
     val operationBannerMessage: StateFlow<String?> = _operationBannerMessage.asStateFlow()
@@ -146,6 +155,10 @@ class SmartHomeRepository(
                     }.toMap(),
                     isBuiltIn = entity.isBuiltIn,
                     updatedAt = entity.updatedAt,
+                    commandDelaysSeconds = (runCatching { delaysMapAdapter.fromJson(entity.commandDelaysJson) }.getOrNull()
+                        ?: emptyMap()).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.coerceAtLeast(0) } }.toMap(),
+                    schedule = runCatching { sceneScheduleAdapter.fromJson(entity.scheduleJson) }.getOrNull()
+                        ?.takeIf { it.enabled },
                 )
             }
         }
@@ -209,8 +222,12 @@ class SmartHomeRepository(
         targets: Map<Int, Boolean>,
         isBuiltIn: Boolean,
         updatedAt: Long,
+        commandDelaysSeconds: Map<Int, Int> = emptyMap(),
+        schedule: SceneScheduleConfig? = null,
     ): SceneEntity {
         val json = targetsMapAdapter.toJson(targets.mapKeys { it.key.toString() })
+        val delaysJson = delaysMapAdapter.toJson(commandDelaysSeconds.mapKeys { it.key.toString() })
+        val scheduleJson = sceneScheduleAdapter.toJson(schedule ?: SceneScheduleConfig())
         return SceneEntity(
             id = id,
             name = name,
@@ -218,6 +235,8 @@ class SmartHomeRepository(
             relayTargetsJson = json,
             isBuiltIn = isBuiltIn,
             updatedAt = updatedAt,
+            commandDelaysJson = delaysJson,
+            scheduleJson = scheduleJson,
         )
     }
 
@@ -277,6 +296,34 @@ class SmartHomeRepository(
                 "auth_challenge" -> pendingAuthChallenge?.complete(msg)
                 "auth_result" -> pendingAuthResult?.complete(msg)
                 "status_response" -> applyFullStatus(msg)
+                "relay_schedule_ack" -> {
+                    if (msg.success == false) {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "ذخیره زمان‌بندی رله ناموفق بود." else "Failed to save relay schedule."
+                    } else if (msg.success == true) {
+                        _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                            "زمان‌بندی رله در سرور ذخیره شد." else "Relay schedule saved on the server."
+                    }
+                }
+                "scene_ack" -> {
+                    if (msg.success == false) {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "ذخیره سناریو یا زمان‌بندی آن ناموفق بود." else "Failed to save scene or its schedule."
+                    }
+                }
+                "relay_schedules" -> {
+                    _relaySchedules.value = msg.schedules.orEmpty().map { dto ->
+                        RelaySchedule(
+                            scheduleId = dto.schedule_id,
+                            channel = dto.channel,
+                            turnOn = dto.action.equals("ON", ignoreCase = true),
+                            time = dto.time,
+                            days = dto.days,
+                            enabled = dto.enabled,
+                            timezoneId = dto.timezone_id,
+                        )
+                    }
+                }
                 "command_ack" -> handleCommandAck(msg)
                 "batch_command_ack" -> handleBatchCommandAck(msg)
                 "relay_update" -> handleRelayUpdate(msg)
@@ -388,6 +435,7 @@ class SmartHomeRepository(
                 errorMessage = null,
             )
             wsClient.sendStatusRequest()
+            wsClient.requestRelaySchedules()
             recordLocalEvent(
                 type = EventType.USER_ACTION,
                 title = if (isFa) "ورود موفق کاربر" else "User Authenticated",
@@ -404,15 +452,19 @@ class SmartHomeRepository(
     }
 
     fun enterOfflinePreview(username: String) {
+        wsClient.disconnect()
+        pendingCommandTimeouts.values.forEach { it.cancel() }
+        pendingCommandTimeouts.clear()
+        activeChannelCommandIds.clear()
         val label = username.trim().ifEmpty { "کاربر پیش‌نمایش" }
         _authSession.value = AuthSession(
             isLoggedIn = true,
             isOfflinePreview = true,
             username = label,
             displayName = label,
-            role = UserRole.ADMIN,
-            canManageSecurity = true,
-            canManageUsers = true,
+            role = UserRole.GUEST,
+            canManageSecurity = false,
+            canManageUsers = false,
             isAuthenticating = false,
             errorMessage = null,
         )
@@ -429,11 +481,18 @@ class SmartHomeRepository(
         _powerTelemetry.value = PowerTelemetry()
         _users.value = emptyList()
         _sceneProgress.value = null
+        _relaySchedules.value = emptyList()
         _authSession.value = AuthSession()
     }
 
     fun toggleRelay(channel: Int) {
         if (channel !in 1..16) return
+        if (_authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "حالت آفلاین فقط نمایشی است؛ فرمانی به رله ارسال نشد."
+            else "Offline preview only; no relay command was sent."
+            return
+        }
         val current = serverRelayStates.value[channel] ?: ConfirmedRelayState()
         // Duplicate command protection while pending
         if (current.isPending) return
@@ -444,6 +503,10 @@ class SmartHomeRepository(
 
     fun setAllRelays(turnOn: Boolean) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (isFa) "حالت آفلاین فقط نمایشی است؛ فرمان گروهی ارسال نشد." else "Offline preview only; no master command was sent."
+            return
+        }
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             val err = if (isFa) "سرور متصل نیست؛ فرمان گروهی به سخت‌افزار ارسال نشد." else "Server disconnected; master command not sent."
             _operationBannerMessage.value = err
@@ -483,6 +546,10 @@ class SmartHomeRepository(
 
     private fun sendRelayCommandInternal(channel: Int, targetOn: Boolean) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (isFa) "حالت آفلاین فقط نمایشی است؛ فرمانی به رله ارسال نشد." else "Offline preview only; no relay command was sent."
+            return
+        }
         val commandId = "cmd_${channel}_${UUID.randomUUID()}"
 
         // Move to pending ONLY — confirmedState stays untouched until server confirms!
@@ -875,6 +942,43 @@ class SmartHomeRepository(
         )
     }
 
+    fun refreshRelaySchedules() {
+        if (!_authSession.value.isOfflinePreview && wsClient.connectionStatus.value == ConnectionStatus.CONNECTED) {
+            wsClient.requestRelaySchedules()
+        }
+    }
+
+    fun saveRelaySchedule(schedule: RelaySchedule) {
+        if (_authSession.value.isOfflinePreview || wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "برای ذخیره زمان‌بندی باید به سرور متصل باشید."
+            else "Connect to the server to save schedules."
+            return
+        }
+        val sent = wsClient.upsertRelaySchedule(
+            commandId = UUID.randomUUID().toString(),
+            scheduleId = schedule.scheduleId,
+            channel = schedule.channel,
+            turnOn = schedule.turnOn,
+            time = schedule.time,
+            days = schedule.days,
+            enabled = schedule.enabled,
+            timezoneId = schedule.timezoneId,
+        )
+        if (!sent) _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+            "ارسال زمان‌بندی به سرور ناموفق بود." else "Failed to send schedule to server."
+    }
+
+    fun deleteRelaySchedule(scheduleId: String) {
+        if (_authSession.value.isOfflinePreview || wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "برای حذف زمان‌بندی باید به سرور متصل باشید."
+            else "Connect to the server to delete schedules."
+            return
+        }
+        wsClient.deleteRelaySchedule(UUID.randomUUID().toString(), scheduleId)
+    }
+
     suspend fun saveScene(scene: SmartScene) {
         val entity = createSceneEntity(
             id = scene.id,
@@ -883,6 +987,8 @@ class SmartHomeRepository(
             targets = scene.relayTargets,
             isBuiltIn = scene.isBuiltIn,
             updatedAt = System.currentTimeMillis(),
+            commandDelaysSeconds = scene.commandDelaysSeconds,
+            schedule = scene.schedule,
         )
         sceneDao.upsert(entity)
         wsClient.sendSceneUpsert(
@@ -891,6 +997,8 @@ class SmartHomeRepository(
             name = entity.name,
             iconKey = entity.iconKey,
             targets = scene.relayTargets,
+            commandDelaysSeconds = scene.commandDelaysSeconds,
+            schedule = scene.schedule,
         )
     }
 
@@ -932,6 +1040,7 @@ class SmartHomeRepository(
             sceneId = scene.id,
             sceneName = scene.name,
             targets = scene.relayTargets,
+            commandDelaysSeconds = scene.commandDelaysSeconds,
         )
     }
 
