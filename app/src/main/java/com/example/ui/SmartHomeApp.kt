@@ -109,6 +109,10 @@ fun SmartHomeApp(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.operationBannerMessage.collectAsStateWithLifecycle()
 
+    LaunchedEffect(preferences.serverConfig) {
+        viewModel.connectToServerOnStartup(preferences.serverConfig)
+    }
+
     val strings = if (preferences.language == AppLanguage.PERSIAN) PersianStrings else EnglishStrings
     val layoutDirection = if (strings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
