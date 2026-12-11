@@ -61,6 +61,10 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val eventLogs: StateFlow<List<EventLogItem>> = repository.eventLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun connectToServerOnStartup(config: ServerConfig) {
+        repository.connectToServerOnStartup(config)
+    }
+
     fun login(username: String, password: String) {
         viewModelScope.launch {
             repository.login(username, password)
