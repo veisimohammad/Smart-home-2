@@ -240,7 +240,7 @@ private fun EditRelayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${strings.renameRelayTitle} • کانال ${relay.channel}") },
+        title = { Text("${strings.renameRelayTitle} • ${relay.customName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
