@@ -354,10 +354,17 @@ fun SmartHomeApp(
                                         )
                                     }
                                     composable(Routes.LOGS) {
-                                        LogsScreen(
-                                            logs = eventLogs,
-                                            languageCode = preferences.language.code,
-                                        )
+                                        if (authSession.role.key == "admin") {
+                                            LogsScreen(
+                                                logs = eventLogs,
+                                                languageCode = preferences.language.code,
+                                            )
+                                        } else {
+                                            navController.navigate(Routes.HOME) {
+                                                popUpTo(Routes.HOME) { inclusive = false }
+                                                launchSingleTop = true
+                                            }
+                                        }
                                     }
                                 }
                             }
