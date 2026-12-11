@@ -75,8 +75,8 @@ fun SettingsScreen(
             )
         }
 
-        // Server Configuration
-        item {
+        // Server Configuration — only the primary administrator may edit it.
+        if (authSession.role.key == "admin") item {
             GlassmorphicCard(accentGlow = smartColors.primaryAccent) {
                 Text(
                     text = strings.serverConfigSection,
