@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.app.TimePickerDialog
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -318,6 +321,7 @@ private fun RelaySchedulesDialog(
     onSave: (RelaySchedule) -> Unit,
     onDelete: (String) -> Unit,
 ) {
+    val context = LocalContext.current
     var selectedChannel by remember { mutableStateOf(relays.firstOrNull()?.channel ?: 1) }
     var channelMenuExpanded by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("08:00") }
@@ -406,10 +410,20 @@ private fun RelaySchedulesDialog(
                 }
                 OutlinedTextField(
                     value = timeText,
-                    onValueChange = { timeText = it.take(5) },
-                    label = { Text("ساعت اجرا (مثلاً 08:30)") },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("ساعت اجرا") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().clickable {
+                        val parts = timeText.split(":")
+                        TimePickerDialog(
+                            context,
+                            { _, hour, minute -> timeText = "%02d:%02d".format(java.util.Locale.US, hour, minute) },
+                            parts.getOrNull(0)?.toIntOrNull() ?: 8,
+                            parts.getOrNull(1)?.toIntOrNull() ?: 0,
+                            true,
+                        ).show()
+                    },
                     enabled = canEdit,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
