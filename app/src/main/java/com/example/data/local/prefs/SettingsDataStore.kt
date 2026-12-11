@@ -51,8 +51,8 @@ class SettingsDataStore(private val context: Context) {
                 port = (prefs[Keys.SERVER_PORT] ?: 8766).let { if (it == 8765) 8766 else it },
                 path = prefs[Keys.WS_PATH] ?: "/ws",
                 useWss = prefs[Keys.USE_WSS] ?: false,
-                buildingName = (prefs[Keys.BUILDING_NAME] ?: "ساختمان هوشمند رایاانو رایمون")
-                    .let { if (it == "ساختمان هوشمند آریانا") "ساختمان هوشمند رایاانو رایمون" else it },
+                buildingName = (prefs[Keys.BUILDING_NAME] ?: "ساختمان هوشمند رایان و رایمون")
+                    .let { if (it == "ساختمان هوشمند آریانا") "ساختمان هوشمند رایان و رایمون" else it },
             ),
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: "fa"),
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
