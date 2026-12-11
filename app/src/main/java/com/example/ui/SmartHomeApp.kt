@@ -360,9 +360,11 @@ fun SmartHomeApp(
                                                 languageCode = preferences.language.code,
                                             )
                                         } else {
-                                            navController.navigate(Routes.HOME) {
-                                                popUpTo(Routes.HOME) { inclusive = false }
-                                                launchSingleTop = true
+                                            LaunchedEffect(authSession.role.key) {
+                                                navController.navigate(Routes.HOME) {
+                                                    popUpTo(Routes.HOME) { inclusive = false }
+                                                    launchSingleTop = true
+                                                }
                                             }
                                         }
                                     }
