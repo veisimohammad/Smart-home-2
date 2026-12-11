@@ -364,7 +364,7 @@ private fun SceneEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${relay.customName} • کانال ${relay.channel}",
+                                text = relay.customName,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = smartColors.textPrimary,
                                 modifier = Modifier.weight(1f),
@@ -448,7 +448,7 @@ private fun SceneEditorDialog(
                         }
                     }
                     Text(
-                        "زمان‌بندی و اجرای فرمان‌ها روی Raspberry Pi انجام می‌شود؛ گوشی لازم نیست روشن بماند.",
+                        "زمان‌بندی و اجرای فرمان‌ها روی سرور انجام می‌شود؛ گوشی لازم نیست روشن بماند.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.textSecondary,
                     )
