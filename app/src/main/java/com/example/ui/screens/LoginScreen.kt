@@ -83,10 +83,9 @@ fun LoginScreen(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
 
-    var username by rememberSaveable(lastUsername) { mutableStateOf(lastUsername) }
+    var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var showServerDialog by remember { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -113,31 +112,13 @@ fun LoginScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            // Top bar with Server Status Pill and Server Config Button
+            // Connection status remains visible; server configuration is managed in Settings.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.End,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ConnectionStatusPill(status = connectionStatus)
-
-                TextButton(
-                    onClick = { showServerDialog = true },
-                    modifier = Modifier.testTag("login_server_settings_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Dns,
-                        contentDescription = strings.serverSettingsButton,
-                        tint = smartColors.primaryAccent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.size(6.dp))
-                    Text(
-                        text = strings.serverSettingsButton,
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
-                        color = smartColors.primaryAccent,
-                    )
-                }
             }
 
             // 3D Hardware Logo Emblem
@@ -323,16 +304,6 @@ fun LoginScreen(
         }
     }
 
-    if (showServerDialog) {
-        ServerEndpointDialog(
-            initialConfig = serverConfig,
-            onDismiss = { showServerDialog = false },
-            onSave = { updated ->
-                onSaveServerConfig(updated)
-                showServerDialog = false
-            },
-        )
-    }
 }
 
 @Composable
