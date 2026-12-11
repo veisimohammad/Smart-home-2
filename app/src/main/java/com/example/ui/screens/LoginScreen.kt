@@ -352,7 +352,7 @@ fun ServerEndpointDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val parsedPort = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8765
+                    val parsedPort = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766
                     onSave(
                         initialConfig.copy(
                             host = host.trim().ifEmpty { "192.168.1.100" },
