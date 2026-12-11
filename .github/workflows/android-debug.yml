@@ -3,6 +3,9 @@ name: Android Debug APK
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/smart-home-requested-updates
 
 permissions:
   contents: read
