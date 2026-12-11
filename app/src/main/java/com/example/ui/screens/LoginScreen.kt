@@ -162,12 +162,6 @@ fun LoginScreen(
                     color = smartColors.textPrimary,
                     textAlign = TextAlign.Center,
                 )
-                Text(
-                    text = strings.loginSubtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = smartColors.textSecondary,
-                    textAlign = TextAlign.Center,
-                )
             }
 
             // 3D Login Form Panel
