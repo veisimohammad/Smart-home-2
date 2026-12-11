@@ -56,7 +56,7 @@ data class ServerConfig(
     val port: Int = 8765,
     val path: String = "/ws",
     val useWss: Boolean = false,
-    val buildingName: String = "ساختمان هوشمند آریانا",
+    val buildingName: String = "ساختمان هوشمند رایمون و رایان",
 ) {
     fun toWebSocketUrl(): String {
         val scheme = if (useWss) "wss" else "ws"
