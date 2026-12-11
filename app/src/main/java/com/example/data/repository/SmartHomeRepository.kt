@@ -183,6 +183,7 @@ class SmartHomeRepository(
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
     private var previousConnStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED
+    private var lastRequestedServerConfig: ServerConfig? = null
 
     init {
         scope.launch { seedDefaultsIfEmpty() }
@@ -377,6 +378,7 @@ class SmartHomeRepository(
         val config = preferences.value.serverConfig
 
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            lastRequestedServerConfig = config
             wsClient.connect(config, autoReconnect = true)
             val connected = withTimeoutOrNull(5_500L) {
                 wsClient.connectionStatus.first {
@@ -1112,7 +1114,18 @@ class SmartHomeRepository(
         _operationBannerMessage.value = null
     }
 
+    fun connectToServerOnStartup(config: ServerConfig) {
+        if (_authSession.value.isOfflinePreview) return
+        val status = wsClient.connectionStatus.value
+        if (lastRequestedServerConfig == config &&
+            status in setOf(ConnectionStatus.CONNECTING, ConnectionStatus.CONNECTED, ConnectionStatus.RECONNECTING)
+        ) return
+        lastRequestedServerConfig = config
+        wsClient.connect(config, autoReconnect = true)
+    }
+
     suspend fun updateServerConfig(config: ServerConfig, reconnectNow: Boolean) {
+        lastRequestedServerConfig = config
         settingsDataStore.updateServerConfig(config)
         if (reconnectNow) {
             wsClient.connect(config, autoReconnect = true)
