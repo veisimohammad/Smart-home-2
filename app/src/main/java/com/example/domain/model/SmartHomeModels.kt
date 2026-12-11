@@ -53,10 +53,10 @@ enum class ConnectionStatus {
 
 data class ServerConfig(
     val host: String = "192.168.1.100",
-    val port: Int = 8765,
+    val port: Int = 8766,
     val path: String = "/ws",
     val useWss: Boolean = false,
-    val buildingName: String = "ساختمان هوشمند رایمون و رایان",
+    val buildingName: String = "ساختمان هوشمند رایاانو رایمون",
 ) {
     fun toWebSocketUrl(): String {
         val scheme = if (useWss) "wss" else "ws"
