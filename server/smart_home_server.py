@@ -611,13 +611,14 @@ async def handle_client(ws: Any) -> None:
                 elif act == "DISARM":
                     state.security["mode"] = "disarmed"
                 elif act == "ACK_ALARM":
-                    for a in state.security["active_alerts"]:
-                        a["acknowledged"] = True
-                        a["acknowledged_by"] = actor
-                        state.security["alert_history"].insert(0, a)
-                    state.security["active_alerts"] = []
-                    if state.security["mode"] == "alarm_triggered":
-                        state.security["mode"] = "disarmed"
+                    # Acknowledgement is audit-only. Do not clear active alerts or disarm.
+                    known_history_ids = {str(item.get("id")) for item in state.security["alert_history"]}
+                    for alert in state.security["active_alerts"]:
+                        alert["acknowledged"] = True
+                        alert["acknowledged_by"] = actor
+                        if str(alert.get("id")) not in known_history_ids:
+                            state.security["alert_history"].insert(0, dict(alert))
+                            known_history_ids.add(str(alert.get("id")))
                 state.security["updated_by"] = actor
                 state.security["updated_at"] = now
                 state.save_persistent_state()
