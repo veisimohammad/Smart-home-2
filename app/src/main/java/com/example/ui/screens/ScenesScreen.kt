@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.app.DatePickerDialog
+import android.app.TimePickerDialog
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -55,6 +58,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,7 +72,12 @@ import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.i18n.PersianCalendarUtil
 import com.example.ui.theme.LocalSmartHomeColors
+import java.text.SimpleDateFormat
+import java.util.Calendar
+import java.util.Date
+import java.util.Locale
 import java.util.UUID
 
 @Composable
@@ -309,6 +318,7 @@ private fun SceneEditorDialog(
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
+    val context = LocalContext.current
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
@@ -321,9 +331,13 @@ private fun SceneEditorDialog(
         }
     }
     var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
-    var startDate by remember { mutableStateOf(initial?.schedule?.startDate ?: "") }
-    var startTime by remember { mutableStateOf(initial?.schedule?.startTime ?: "08:00") }
-    var endDate by remember { mutableStateOf(initial?.schedule?.endDate ?: "") }
+    var startDate by remember(initial?.schedule?.startDate) {
+        mutableStateOf(initial?.schedule?.startDate?.takeIf(::isIsoDate) ?: todayIsoDate())
+    }
+    var startTime by remember { mutableStateOf(initial?.schedule?.startTime?.takeIf { it.matches(Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")) } ?: "08:00") }
+    var endDate by remember(initial?.schedule?.endDate, startDate) {
+        mutableStateOf(initial?.schedule?.endDate?.takeIf(::isIsoDate)?.takeIf { it >= startDate } ?: startDate)
+    }
     var scheduleDays by remember { mutableStateOf(initial?.schedule?.days?.toSet() ?: setOf(0, 1, 2, 3, 4, 5, 6)) }
     val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
 
@@ -415,25 +429,60 @@ private fun SceneEditorDialog(
                 }
                 if (scheduleEnabled && canSchedule) {
                     OutlinedTextField(
-                        value = startDate,
-                        onValueChange = { startDate = it.take(10) },
-                        label = { Text("تاریخ شروع (YYYY-MM-DD)") },
+                        value = PersianCalendarUtil.formatDateDual(startDate),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("تاریخ شروع (شمسی و میلادی)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val selected = parseIsoDate(startDate)
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day ->
+                                    startDate = formatIsoDate(year, month, day)
+                                    if (endDate < startDate) endDate = startDate
+                                },
+                                selected.get(Calendar.YEAR),
+                                selected.get(Calendar.MONTH),
+                                selected.get(Calendar.DAY_OF_MONTH),
+                            ).show()
+                        },
                     )
                     OutlinedTextField(
                         value = startTime,
-                        onValueChange = { startTime = it.take(5) },
-                        label = { Text("ساعت شروع (HH:MM)") },
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("ساعت شروع") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val parts = startTime.split(":")
+                            TimePickerDialog(
+                                context,
+                                { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
+                                parts.getOrNull(0)?.toIntOrNull() ?: 8,
+                                parts.getOrNull(1)?.toIntOrNull() ?: 0,
+                                true,
+                            ).show()
+                        },
                     )
                     OutlinedTextField(
-                        value = endDate,
-                        onValueChange = { endDate = it.take(10) },
-                        label = { Text("تاریخ پایان (YYYY-MM-DD)") },
+                        value = PersianCalendarUtil.formatDateDual(endDate),
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("تاریخ پایان (شمسی و میلادی)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().clickable {
+                            val selected = parseIsoDate(endDate)
+                            DatePickerDialog(
+                                context,
+                                { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
+                                selected.get(Calendar.YEAR),
+                                selected.get(Calendar.MONTH),
+                                selected.get(Calendar.DAY_OF_MONTH),
+                            ).apply {
+                                datePicker.minDate = parseIsoDate(startDate).timeInMillis
+                            }.show()
+                        },
                     )
                     Text("روزهای تکرار")
                     dayLabels.forEachIndexed { index, label ->
@@ -459,12 +508,11 @@ private fun SceneEditorDialog(
             TextButton(
                 onClick = {
                     val mapped = targetStates.entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
-                    val datePattern = Regex("^\\d{4}-\\d{2}-\\d{2}$")
                     val timePattern = Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")
                     val scheduleForSaveEnabled = scheduleEnabled && canSchedule
                     val scheduleValid = !scheduleForSaveEnabled || (
-                        datePattern.matches(startDate) &&
-                            datePattern.matches(endDate) &&
+                        isIsoDate(startDate) &&
+                            isIsoDate(endDate) &&
                             timePattern.matches(startTime) &&
                             endDate >= startDate &&
                             scheduleDays.isNotEmpty()
@@ -501,6 +549,24 @@ private fun SceneEditorDialog(
         },
     )
 }
+
+private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+private fun isIsoDate(value: String): Boolean = runCatching {
+    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+    val position = java.text.ParsePosition(0)
+    val parsed = parser.parse(value, position)
+    parsed != null && position.index == value.length
+}.getOrDefault(false)
+
+private fun parseIsoDate(value: String): Calendar {
+    val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+    val date = runCatching { parser.parse(value) }.getOrNull() ?: Date()
+    return Calendar.getInstance().apply { time = date }
+}
+
+private fun formatIsoDate(year: Int, month: Int, day: Int): String =
+    "%04d-%02d-%02d".format(Locale.US, year, month + 1, day)
 
 @Composable
 private fun StateChoiceChip(
