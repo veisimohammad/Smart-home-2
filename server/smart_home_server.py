@@ -369,7 +369,7 @@ async def handle_client(ws: Any) -> None:
                         {k: v for k, v in u.items() if k not in ("password_hash", "salt")}
                         for u in state.users.values()
                     ] if role == "admin" else None,
-                    "logs": state.logs[:100],
+                    "logs": state.logs[:100] if role == "admin" else [],
                 }, ensure_ascii=False))
 
             elif mtype == "command":
@@ -396,7 +396,12 @@ async def handle_client(ws: Any) -> None:
                     log = state.append_log("relay_change", f"RELAY_{ch:02d} -> {action}", f"توسط {actor}", actor, ch)
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "state": action, "success": True, "simulated": state.driver.is_simulation, "updated_at": now}))
                     await state.broadcast({"type": "relay_update", "channel": ch, "state": action, "updated_at": now, "simulated": state.driver.is_simulation})
-                    await state.broadcast({"type": "event_log", "log": log})
+                    for client, client_session in list(state.clients.items()):
+                        if client_session.get("authenticated") and (client_session.get("user") or {}).get("role") == "admin":
+                            try:
+                                await client.send(json.dumps({"type": "event_log", "log": log}, ensure_ascii=False))
+                            except Exception:
+                                pass
                 elif device == "relay_all":
                     results = []
                     for ch in range(1, 17):
