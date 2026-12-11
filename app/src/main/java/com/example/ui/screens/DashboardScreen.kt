@@ -300,6 +300,7 @@ fun DashboardScreen(
             }
         }
 
+        if (authSession.role.key == "admin") {
         // Quick Access Hub
         item {
             Text(
@@ -370,6 +371,7 @@ fun DashboardScreen(
                         .testTag("quick_users"),
                 )
             }
+        }
         }
     }
 }
