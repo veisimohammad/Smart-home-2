@@ -152,7 +152,7 @@ fun SettingsScreen(
                                 port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8765,
                                 path = wsPath.trim().ifEmpty { "/ws" },
                                 useWss = useWss,
-                                buildingName = buildingName.trim().ifEmpty { "SMART HOME" },
+                                buildingName = buildingName.trim().ifEmpty { "ساختمان هوشمند رایمون و رایان" },
                             ),
                             !authSession.isOfflinePreview,
                         )
