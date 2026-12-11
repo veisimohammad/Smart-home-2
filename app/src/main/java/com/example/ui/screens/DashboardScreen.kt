@@ -167,7 +167,7 @@ fun DashboardScreen(
                     DashboardStatCard(
                         title = strings.activeRelays,
                         value = if (languageCode == "fa") PersianCalendarUtil.toPersianDigits(activeRelayCount) else activeRelayCount.toString(),
-                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else "۱۶ کانال کنترل مستقل",
+                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else "کلیدهای مستقل",
                         icon = Icons.Rounded.ToggleOn,
                         accent = smartColors.onState,
                         modifier = Modifier.weight(1f),
