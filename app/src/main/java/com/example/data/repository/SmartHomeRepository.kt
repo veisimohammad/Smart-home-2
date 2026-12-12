@@ -121,9 +121,10 @@ class SmartHomeRepository(
     val relays: StateFlow<List<RelayChannel>> = combine(
         relayMetadataDao.observeAll(),
         serverRelayStates,
-    ) { metadataList, stateMap ->
+        preferences,
+    ) { metadataList, stateMap, prefs ->
         val metaByChannel = metadataList.associateBy { it.channel }
-        (1..16).map { ch ->
+        (1..prefs.activeRelayCount.coerceIn(1, 16)).map { ch ->
             val meta = metaByChannel[ch]
             val st = stateMap[ch] ?: ConfirmedRelayState()
             RelayChannel(
@@ -310,6 +311,18 @@ class SmartHomeRepository(
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
                             "ذخیره سناریو یا زمان‌بندی آن ناموفق بود." else "Failed to save scene or its schedule."
+                    }
+                }
+                "relay_config_ack" -> {
+                    if (msg.success == true) {
+                        msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
+                        _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تعداد کلیدهای فعال به‌روزرسانی شد."
+                        else "Active key count updated."
+                    } else {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تغییر تعداد کلیدها انجام نشد."
+                        else "Active key count was not changed."
                     }
                 }
                 "logs_clear_ack" -> {
@@ -767,6 +780,7 @@ class SmartHomeRepository(
     }
 
     private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
+        msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
         msg.relays?.let { dtoList ->
             val now = System.currentTimeMillis()
             serverRelayStates.update { map ->
@@ -954,6 +968,22 @@ class SmartHomeRepository(
                 iconKey = icon.key,
             )
         )
+    }
+
+    fun updateActiveRelayCount(count: Int) {
+        if (_authSession.value.role != UserRole.ADMIN || _authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "فقط مدیر سیستم می‌تواند تعداد کلیدها را تغییر دهد."
+            else "Only the administrator can change the active key count."
+            return
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED ||
+            !wsClient.updateActiveRelayCount(count.coerceIn(1, 16))
+        ) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "برای تغییر تعداد کلیدها باید به سرور متصل باشید."
+            else "Connect to the server to change the active key count."
+        }
     }
 
     fun clearEventHistory() {
