@@ -86,6 +86,7 @@ fun LoginScreen(
     var username by rememberSaveable(lastUsername) { mutableStateOf(lastUsername) }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
+    var showServerSettings by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -279,6 +280,13 @@ fun LoginScreen(
 
             // Explicit Offline UI Preview entry (never spoofs server confirmation)
             TextButton(
+                onClick = { showServerSettings = true },
+                modifier = Modifier.testTag("login_server_settings_button"),
+            ) {
+                Text(strings.serverSettingsButton, color = smartColors.primaryAccent)
+            }
+
+            TextButton(
                 onClick = { onEnterOfflinePreview(username) },
                 modifier = Modifier.testTag("offline_preview_button"),
             ) {
@@ -298,6 +306,16 @@ fun LoginScreen(
         }
     }
 
+    if (showServerSettings) {
+        ServerEndpointDialog(
+            initialConfig = serverConfig,
+            onDismiss = { showServerSettings = false },
+            onSave = { updated ->
+                onSaveServerConfig(updated)
+                showServerSettings = false
+            },
+        )
+    }
 }
 
 @Composable
