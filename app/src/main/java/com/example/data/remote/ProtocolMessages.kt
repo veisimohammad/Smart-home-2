@@ -84,6 +84,7 @@ data class WsSecurityCommand(
     val type: String = "security_command",
     val id: String,
     val action: String, // ARM_HOME, ARM_AWAY, DISARM, ACK_ALARM
+    val sensor_ids: List<String>? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -246,6 +247,8 @@ data class WsIncomingEnvelope(
     val security_mode: String? = null,
     val active_alerts: List<WsAlertDto>? = null,
     val alert_history: List<WsAlertDto>? = null,
+    val arm_home_sensor_ids: List<String>? = null,
+    val arm_away_sensor_ids: List<String>? = null,
     val updated_by: String? = null,
     // Sensors & Power
     val sensors: List<WsSensorDto>? = null,
