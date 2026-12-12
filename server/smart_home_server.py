@@ -416,6 +416,23 @@ async def handle_client(ws: Any) -> None:
                 else:
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "success": False, "error": "نوع دستگاه نامعتبر است."}))
 
+            elif mtype == "logs_clear":
+                if role != "admin":
+                    await ws.send(json.dumps({
+                        "type": "logs_clear_ack",
+                        "id": msg.get("id"),
+                        "success": False,
+                        "error": "فقط مدیر سیستم مجاز به پاک‌سازی تاریخچه است.",
+                    }, ensure_ascii=False))
+                    continue
+                state.logs.clear()
+                LOGS_FILE.write_text("[]", encoding="utf-8")
+                await ws.send(json.dumps({
+                    "type": "logs_clear_ack",
+                    "id": msg.get("id"),
+                    "success": True,
+                }, ensure_ascii=False))
+
             elif mtype == "relay_schedule_list":
                 await ws.send(json.dumps({
                     "type": "relay_schedules",
