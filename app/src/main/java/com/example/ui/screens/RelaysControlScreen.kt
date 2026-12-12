@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -398,7 +399,12 @@ private fun RelaySchedulesDialog(
                         readOnly = true,
                         label = { Text("انتخاب کلید") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().clickable { channelMenuExpanded = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = { channelMenuExpanded = true }, enabled = canEdit) {
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = "نمایش فهرست کلیدها")
+                            }
+                        },
                         enabled = canEdit,
                     )
                     DropdownMenu(
@@ -422,15 +428,23 @@ private fun RelaySchedulesDialog(
                     readOnly = true,
                     label = { Text("ساعت اجرا") },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth().clickable {
-                        val parts = timeText.split(":")
-                        TimePickerDialog(
-                            context,
-                            { _, hour, minute -> timeText = "%02d:%02d".format(java.util.Locale.US, hour, minute) },
-                            parts.getOrNull(0)?.toIntOrNull() ?: 8,
-                            parts.getOrNull(1)?.toIntOrNull() ?: 0,
-                            true,
-                        ).show()
+                    modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = {
+                                val parts = timeText.split(":")
+                                TimePickerDialog(
+                                    context,
+                                    { _, hour, minute -> timeText = "%02d:%02d".format(java.util.Locale.US, hour, minute) },
+                                    parts.getOrNull(0)?.toIntOrNull() ?: 8,
+                                    parts.getOrNull(1)?.toIntOrNull() ?: 0,
+                                    true,
+                                ).show()
+                            },
+                            enabled = canEdit,
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت")
+                        }
                     },
                     enabled = canEdit,
                 )
