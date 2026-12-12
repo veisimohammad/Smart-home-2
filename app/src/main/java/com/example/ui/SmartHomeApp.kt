@@ -364,6 +364,7 @@ fun SmartHomeApp(
                                             LogsScreen(
                                                 logs = eventLogs,
                                                 languageCode = preferences.language.code,
+                                                onClearHistory = viewModel::clearEventHistory,
                                             )
                                         } else {
                                             LaunchedEffect(authSession.role.key) {
