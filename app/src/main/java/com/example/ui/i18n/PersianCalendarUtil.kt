@@ -44,6 +44,14 @@ object PersianCalendarUtil {
         return if (languageCode == "fa") toPersianDigits(raw) else raw
     }
 
+    fun formatScheduleDate(isoDate: String, languageCode: String): String {
+        val parser = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { isLenient = false }
+        val date = runCatching { parser.parse(isoDate) }.getOrNull() ?: return isoDate
+        if (languageCode != "fa") return SimpleDateFormat("MMM dd, yyyy", Locale.US).format(date)
+        val cal = Calendar.getInstance().apply { time = date }
+        val (jy, jm, jd) = gregorianToJalali(cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+        return "${toPersianDigits(jy)}/${toPersianDigits(jm.toString().padStart(2, '0'))}/${toPersianDigits(jd.toString().padStart(2, '0'))}"
+    }
     fun formatDateDual(isoDate: String): String {
         val parts = isoDate.split("-").mapNotNull { it.toIntOrNull() }
         if (parts.size != 3 || parts[1] !in 1..12 || parts[2] !in 1..31) return isoDate
