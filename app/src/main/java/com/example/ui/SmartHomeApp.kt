@@ -340,6 +340,7 @@ fun SmartHomeApp(
                                             onLanguageChange = viewModel::updateLanguage,
                                             onThemeChange = viewModel::updateDarkTheme,
                                             onNotificationPrefsChange = viewModel::updateNotificationPrefs,
+                                            onActiveRelayCountChange = viewModel::updateActiveRelayCount,
                                             onLogout = viewModel::logout,
                                         )
                                     }
