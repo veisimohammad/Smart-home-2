@@ -180,6 +180,7 @@ class SmartHomeRepository(
     }
 
     private val pendingCommandTimeouts = ConcurrentHashMap<String, Job>()
+    private val pendingSceneDeleteCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
@@ -308,9 +309,10 @@ class SmartHomeRepository(
                     }
                 }
                 "scene_ack" -> {
+                    msg.id?.let { pendingSceneDeleteCommands.remove(it) }?.complete(msg)
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
-                            "ذخیره سناریو یا زمان‌بندی آن ناموفق بود." else "Failed to save scene or its schedule."
+                            "ذخیره یا حذف سناریو ناموفق بود." else "Failed to save or delete scene."
                     }
                 }
                 "relay_config_ack" -> {
@@ -1078,8 +1080,39 @@ class SmartHomeRepository(
     }
 
     suspend fun deleteScene(sceneId: String) {
-        sceneDao.deleteById(sceneId)
-        wsClient.sendSceneDelete(UUID.randomUUID().toString(), sceneId)
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_authSession.value.isOfflinePreview || wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa)
+                "برای حذف سناریو باید به سرور متصل باشید."
+            else "Connect to the server to delete scenes."
+            return
+        }
+
+        val commandId = UUID.randomUUID().toString()
+        val acknowledgement = CompletableDeferred<WsIncomingEnvelope>()
+        pendingSceneDeleteCommands[commandId] = acknowledgement
+        if (!wsClient.sendSceneDelete(commandId, sceneId)) {
+            pendingSceneDeleteCommands.remove(commandId)
+            _operationBannerMessage.value = if (isFa) "ارسال درخواست حذف سناریو ناموفق بود."
+                else "Failed to send scene deletion request."
+            return
+        }
+
+        val response = try {
+            withTimeoutOrNull(5_000L) { acknowledgement.await() }
+        } finally {
+            pendingSceneDeleteCommands.remove(commandId)
+        }
+
+        if (response?.success == true) {
+            sceneDao.deleteById(sceneId)
+            _operationBannerMessage.value = if (isFa) "سناریو با موفقیت حذف شد."
+                else "Scene deleted successfully."
+        } else {
+            _operationBannerMessage.value = response?.error ?: if (isFa)
+                "سرور حذف سناریو را تأیید نکرد؛ فهرست محلی تغییر نکرد."
+            else "The server did not confirm deletion; the local scene list was not changed."
+        }
     }
 
     fun executeScene(scene: SmartScene) {
