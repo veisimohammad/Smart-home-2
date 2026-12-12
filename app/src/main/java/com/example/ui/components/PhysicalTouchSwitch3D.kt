@@ -210,63 +210,36 @@ fun RelayWallSwitchCard(
             val outerCorner = 24.dp.toPx()
             val housingInset = 3.dp.toPx()
 
-            // 1. Deep outer drop shadow (3D wall standoff)
+            // Flat modern card body with hairline border
             drawRoundRect(
-                color = smartColors.deepShadow,
-                topLeft = Offset(3.dp.toPx(), 6.dp.toPx()),
-                size = Size(size.width - 3.dp.toPx(), size.height - 3.dp.toPx()),
+                color = smartColors.switchHousing,
+                size = size,
                 cornerRadius = CornerRadius(outerCorner, outerCorner),
             )
 
-            // 2. Active peripheral ambient glow when ON or Pending
+            // Soft ambient wash when ON / pending
             if (glowAlpha > 0.02f) {
                 drawRoundRect(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            accentGlowColor.copy(alpha = 0.24f * glowAlpha),
-                            smartColors.primaryAccent.copy(alpha = 0.08f * glowAlpha),
+                            accentGlowColor.copy(alpha = 0.22f * glowAlpha),
                             Color.Transparent,
                         ),
-                        center = Offset(size.width / 2f, size.height * 0.56f),
-                        radius = size.maxDimension * 0.72f,
+                        center = Offset(size.width / 2f, size.height * 0.55f),
+                        radius = size.maxDimension * 0.75f,
                     ),
-                    topLeft = Offset(-4.dp.toPx(), -4.dp.toPx()),
-                    size = Size(size.width + 8.dp.toPx(), size.height + 8.dp.toPx()),
-                    cornerRadius = CornerRadius(outerCorner + 4.dp.toPx(), outerCorner + 4.dp.toPx()),
+                    size = size,
+                    cornerRadius = CornerRadius(outerCorner, outerCorner),
                 )
             }
 
-            // 3. Outer beveled housing body (#202F43)
             drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        smartColors.switchHousingOuterRim,
-                        smartColors.switchHousing,
-                        smartColors.recessedSwitchSurface,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height),
-                ),
-                topLeft = Offset.Zero,
-                size = Size(size.width - housingInset, size.height - housingInset),
-                cornerRadius = CornerRadius(outerCorner, outerCorner),
-            )
-
-            // 4. Outer metallic chamfer specular rim
-            drawRoundRect(
-                brush = Brush.linearGradient(
-                    colors = listOf(
-                        smartColors.specularHighlight,
-                        smartColors.glassBorder.copy(alpha = 0.45f),
-                        Color.Transparent,
-                    ),
-                    start = Offset.Zero,
-                    end = Offset(size.width, size.height),
-                ),
+                color = if (glowAlpha > 0.02f) accentGlowColor.copy(alpha = 0.45f * glowAlpha + 0.1f)
+                else smartColors.glassBorder,
                 topLeft = Offset(0.5.dp.toPx(), 0.5.dp.toPx()),
-                size = Size(size.width - housingInset - 1.dp.toPx(), size.height - housingInset - 1.dp.toPx()),
+                size = Size(size.width - 1.dp.toPx(), size.height - 1.dp.toPx()),
                 cornerRadius = CornerRadius(outerCorner, outerCorner),
-                style = Stroke(width = 1.2.dp.toPx()),
+                style = Stroke(width = 1.dp.toPx()),
             )
         }
 
@@ -354,128 +327,43 @@ fun RelayWallSwitchCard(
                         .scale(pressScale)
                         .offset(y = padOffsetY)
                 ) {
-                    val wellRadius = 18.dp.toPx()
-                    val padInset = 6.dp.toPx()
-                    val padRadius = 14.dp.toPx()
+                    val padRadius = 18.dp.toPx()
 
-                    // Inner recessed trough
+                    // Flat toggle tile: tinted + outlined when ON, quiet recessed when OFF
                     drawRoundRect(
-                        color = smartColors.recessedSwitchSurface,
-                        topLeft = Offset.Zero,
-                        size = size,
-                        cornerRadius = CornerRadius(wellRadius, wellRadius),
-                    )
-
-                    // Recessed inner top-left dark shadow
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                smartColors.deepShadow.copy(alpha = 0.75f),
-                                Color.Transparent,
-                                smartColors.specularHighlight.copy(alpha = 0.25f),
-                            ),
-                            start = Offset.Zero,
-                            end = Offset(size.width, size.height),
-                        ),
-                        topLeft = Offset(1.dp.toPx(), 1.dp.toPx()),
-                        size = Size(size.width - 2.dp.toPx(), size.height - 2.dp.toPx()),
-                        cornerRadius = CornerRadius(wellRadius, wellRadius),
-                        style = Stroke(width = 2.dp.toPx()),
-                    )
-
-                    // Illuminated perimeter halo inside the well when ON or Pending
-                    if (glowAlpha > 0.02f) {
-                        drawRoundRect(
-                            brush = Brush.linearGradient(
+                        brush = if (isOn || relay.isPending) {
+                            Brush.verticalGradient(
                                 colors = listOf(
-                                    smartColors.primaryAccent.copy(alpha = 0.72f * glowAlpha),
-                                    smartColors.onState.copy(alpha = 0.85f * glowAlpha),
+                                    statusColor.copy(alpha = 0.26f),
+                                    statusColor.copy(alpha = 0.08f),
                                 ),
-                                start = Offset.Zero,
-                                end = Offset(size.width, size.height),
-                            ),
-                            topLeft = Offset(padInset - 2.dp.toPx(), padInset - 2.dp.toPx()),
-                            size = Size(
-                                size.width - (padInset - 2.dp.toPx()) * 2f,
-                                size.height - (padInset - 2.dp.toPx()) * 2f,
-                            ),
-                            cornerRadius = CornerRadius(padRadius + 2.dp.toPx(), padRadius + 2.dp.toPx()),
-                            style = Stroke(width = 2.2.dp.toPx()),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    smartColors.recessedSwitchSurface,
+                                    smartColors.recessedSwitchSurface,
+                                ),
+                            )
+                        },
+                        size = size,
+                        cornerRadius = CornerRadius(padRadius, padRadius),
+                    )
+                    if (isOn || relay.isPending) {
+                        drawRoundRect(
+                            color = statusColor.copy(alpha = 0.6f * glowAlpha.coerceAtLeast(0.4f)),
+                            topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                            size = Size(size.width - 1.5.dp.toPx(), size.height - 1.5.dp.toPx()),
+                            cornerRadius = CornerRadius(padRadius, padRadius),
+                            style = Stroke(width = 1.5.dp.toPx()),
                         )
                     }
 
-                    // Physical Touch Pad Shadow (scales with padElevationFraction)
-                    val shadowOffset = (3.5f * padElevationFraction).dp.toPx()
-                    drawRoundRect(
-                        color = smartColors.deepShadow.copy(alpha = 0.65f * padElevationFraction),
-                        topLeft = Offset(padInset + shadowOffset * 0.4f, padInset + shadowOffset),
-                        size = Size(size.width - padInset * 2f, size.height - padInset * 2f),
-                        cornerRadius = CornerRadius(padRadius, padRadius),
-                    )
-
-                    // Physical Capacitive Touch Face (#2B3D52 when raised, recessed dark graphite when OFF)
-                    val topFaceColor = when {
-                        isOn -> smartColors.raisedSwitchSurface
-                        else -> smartColors.switchHousing
-                    }
-                    val bottomFaceColor = when {
-                        isOn -> smartColors.switchHousing
-                        else -> smartColors.recessedSwitchSurface
-                    }
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(topFaceColor, bottomFaceColor),
-                            startY = padInset,
-                            endY = size.height - padInset,
-                        ),
-                        topLeft = Offset(padInset, padInset),
-                        size = Size(size.width - padInset * 2f, size.height - padInset * 2f),
-                        cornerRadius = CornerRadius(padRadius, padRadius),
-                    )
-
-                    // Subtle diagonal glass/anodized reflection sheen
-                    drawRoundRect(
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                smartColors.specularHighlight.copy(alpha = if (isOn) 0.24f else 0.12f),
-                                Color.Transparent,
-                                Color.Transparent,
-                            ),
-                            start = Offset(padInset, padInset),
-                            end = Offset(size.width * 0.7f, size.height * 0.6f),
-                        ),
-                        topLeft = Offset(padInset, padInset),
-                        size = Size(size.width - padInset * 2f, size.height - padInset * 2f),
-                        cornerRadius = CornerRadius(padRadius, padRadius),
-                    )
-
-                    // Top bevel highlight edge on touch pad
-                    drawRoundRect(
-                        brush = Brush.verticalGradient(
-                            colors = listOf(
-                                smartColors.specularHighlight.copy(alpha = 0.45f * padElevationFraction),
-                                Color.Transparent,
-                            ),
-                        ),
-                        topLeft = Offset(padInset + 0.5.dp.toPx(), padInset + 0.5.dp.toPx()),
-                        size = Size(size.width - padInset * 2f - 1.dp.toPx(), size.height - padInset * 2f - 1.dp.toPx()),
-                        cornerRadius = CornerRadius(padRadius, padRadius),
-                        style = Stroke(width = 1.dp.toPx()),
-                    )
-
-                    // Illuminated Status Indicator LED Strip (Bottom of touch pad)
+                    // Slim status bar at the bottom of the tile
                     val ledWidth = 34.dp.toPx()
                     val ledHeight = 4.dp.toPx()
                     val ledX = (size.width - ledWidth) / 2f
-                    val ledY = size.height - padInset - 11.dp.toPx()
-                    if (isOn || relay.isPending) {
-                        drawRoundRect(
-                            color = statusColor.copy(alpha = 0.35f),
-                            topLeft = Offset(ledX - 3.dp.toPx(), ledY - 2.dp.toPx()),
-                            size = Size(ledWidth + 6.dp.toPx(), ledHeight + 4.dp.toPx()),
-                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                        )
-                    }
+                    val ledY = size.height - 14.dp.toPx()
                     drawRoundRect(
                         color = statusColor,
                         topLeft = Offset(ledX, ledY),
