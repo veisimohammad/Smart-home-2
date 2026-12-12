@@ -501,7 +501,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val parts = startTime.split(":")
                                 TimePickerDialog(
-                                    pickerContext,
+                                    context,
                                     { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
                                     parts.getOrNull(0)?.toIntOrNull() ?: 8,
                                     parts.getOrNull(1)?.toIntOrNull() ?: 0,
