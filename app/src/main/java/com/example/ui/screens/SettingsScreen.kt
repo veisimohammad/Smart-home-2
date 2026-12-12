@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.local.prefs.AppPreferencesSnapshot
@@ -57,6 +58,7 @@ fun SettingsScreen(
     onThemeChange: (Boolean) -> Unit,
     onNotificationPrefsChange: (NotificationPrefs) -> Unit,
     onActiveRelayCountChange: (Int) -> Unit,
+    onChangePassword: (String, String) -> Unit,
     onLogout: () -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
@@ -69,6 +71,10 @@ fun SettingsScreen(
     var useWss by remember(preferences.serverConfig.useWss) { mutableStateOf(preferences.serverConfig.useWss) }
     var buildingName by remember(preferences.serverConfig.buildingName) { mutableStateOf(preferences.serverConfig.buildingName) }
     var savedBanner by remember { mutableStateOf(false) }
+    var currentPassword by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirmNewPassword by remember { mutableStateOf("") }
+    var passwordValidation by remember { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier
@@ -221,6 +227,66 @@ fun SettingsScreen(
                 PrefSwitchRow(strings.notifFailedCmds, np.failedCommands) {
                     onNotificationPrefsChange(np.copy(failedCommands = it))
                 }
+            }
+        }
+
+        // Self-service password change.
+        item {
+            GlassmorphicCard(accentGlow = smartColors.primaryAccent) {
+                Text(
+                    text = if (strings.isRtl) "تغییر رمز عبور" else "Change password",
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.primaryAccent,
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = currentPassword,
+                    onValueChange = { currentPassword = it; passwordValidation = null },
+                    label = { Text(if (strings.isRtl) "رمز فعلی" else "Current password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = newPassword,
+                    onValueChange = { newPassword = it; passwordValidation = null },
+                    label = { Text(if (strings.isRtl) "رمز جدید (حداقل ۸ نویسه)" else "New password (at least 8 characters)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = confirmNewPassword,
+                    onValueChange = { confirmNewPassword = it; passwordValidation = null },
+                    label = { Text(if (strings.isRtl) "تکرار رمز جدید" else "Confirm new password") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                passwordValidation?.let {
+                    Text(it, color = smartColors.error, style = MaterialTheme.typography.bodySmall)
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                Physical3DActionButton(
+                    text = if (strings.isRtl) "ذخیره رمز جدید" else "Save new password",
+                    icon = Icons.Rounded.Save,
+                    accentColor = smartColors.primaryAccent,
+                    onClick = {
+                        when {
+                            currentPassword.isBlank() -> passwordValidation = if (strings.isRtl) "رمز فعلی را وارد کنید." else "Enter your current password."
+                            newPassword.length < 8 -> passwordValidation = if (strings.isRtl) "رمز جدید باید حداقل ۸ نویسه باشد." else "New password must be at least 8 characters."
+                            newPassword != confirmNewPassword -> passwordValidation = if (strings.isRtl) "تکرار رمز جدید مطابقت ندارد." else "New passwords do not match."
+                            else -> {
+                                onChangePassword(currentPassword, newPassword)
+                                currentPassword = ""
+                                newPassword = ""
+                                confirmNewPassword = ""
+                                passwordValidation = null
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
