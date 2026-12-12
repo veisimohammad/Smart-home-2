@@ -342,6 +342,7 @@ private fun SceneEditorDialog(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val languageCode = if (strings.isRtl) "fa" else "en"
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
