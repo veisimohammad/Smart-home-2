@@ -71,6 +71,18 @@ class SettingsDataStore(private val context: Context) {
         )
     }
 
+    suspend fun haveDefaultScenesBeenSeeded(): Boolean {
+        return context.smartHomeDataStore.data.map { prefs ->
+            prefs[Keys.DEFAULT_SCENES_SEEDED] ?: false
+        }.first()
+    }
+
+    suspend fun markDefaultScenesSeeded() {
+        context.smartHomeDataStore.edit { prefs ->
+            prefs[Keys.DEFAULT_SCENES_SEEDED] = true
+        }
+    }
+
     suspend fun updateServerConfig(config: ServerConfig) {
         context.smartHomeDataStore.edit { prefs ->
             prefs[Keys.SERVER_HOST] = config.host.trim()
