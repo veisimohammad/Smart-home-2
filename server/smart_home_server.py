@@ -641,7 +641,7 @@ async def handle_client(ws: Any) -> None:
                 await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": True, "scene_id": scene_id}))
 
             elif mtype == "scene_delete":
-                if not session["user"].get("can_execute_scenes", False):
+                if session["user"].get("role") != "admin" and not session["user"].get("can_execute_scenes", False):
                     await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
                     continue
                 scene_id = str(msg.get("scene_id") or "").strip()
