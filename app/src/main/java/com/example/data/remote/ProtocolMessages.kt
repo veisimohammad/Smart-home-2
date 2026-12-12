@@ -88,6 +88,17 @@ data class WsSecurityCommand(
 )
 
 @JsonClass(generateAdapter = true)
+data class WsPasswordChange(
+    val type: String = "password_change",
+    val id: String,
+    val username: String,
+    val proof: String,
+    val nonce: String,
+    val new_password_hash: String,
+    val new_salt: String,
+)
+
+@JsonClass(generateAdapter = true)
 data class WsUserCommand(
     val type: String = "user_command",
     val id: String,
