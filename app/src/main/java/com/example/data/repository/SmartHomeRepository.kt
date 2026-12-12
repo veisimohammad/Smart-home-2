@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -184,6 +185,7 @@ class SmartHomeRepository(
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
+    private var pendingPasswordChangeResult: CompletableDeferred<WsIncomingEnvelope>? = null
     private var previousConnStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED
     private var lastRequestedServerConfig: ServerConfig? = null
 
@@ -302,6 +304,14 @@ class SmartHomeRepository(
             when (msg.type) {
                 "auth_challenge" -> pendingAuthChallenge?.complete(msg)
                 "auth_result" -> pendingAuthResult?.complete(msg)
+                "password_change_result" -> {
+                    msg.id?.let { pendingPasswordChangeResult?.complete(msg) }
+                    _operationBannerMessage.value = if (msg.success == true) {
+                        if (preferences.value.language == AppLanguage.PERSIAN) "رمز عبور با موفقیت تغییر کرد." else "Password changed successfully."
+                    } else {
+                        msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN) "تغییر رمز عبور انجام نشد." else "Password change failed."
+                    }
+                }
                 "status_response" -> applyFullStatus(msg)
                 "relay_schedule_ack" -> {
                     if (msg.success == false) {
@@ -1191,29 +1201,101 @@ class SmartHomeRepository(
             _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
             return
         }
-        val salt = Pbkdf2Helper.generateSaltBase64()
-        val hash = Pbkdf2Helper.deriveHashHex(password, android.util.Base64.decode(salt, android.util.Base64.DEFAULT))
-        wsClient.sendUserCommand(
-            commandId = UUID.randomUUID().toString(),
-            action = "CREATE",
-            username = username.trim(),
-            displayName = displayName.trim(),
-            role = role.key,
-            passwordHash = hash,
-            salt = salt,
-            isActive = true,
-        )
+        scope.launch(Dispatchers.Default) {
+            val salt = Pbkdf2Helper.generateSaltBase64()
+            val hash = Pbkdf2Helper.deriveHashHex(
+                password,
+                android.util.Base64.decode(salt, android.util.Base64.DEFAULT),
+            )
+            wsClient.sendUserCommand(
+                commandId = UUID.randomUUID().toString(),
+                action = "CREATE",
+                username = username.trim(),
+                displayName = displayName.trim(),
+                role = role.key,
+                passwordHash = hash,
+                salt = salt,
+                isActive = true,
+            )
+        }
     }
 
-    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean) {
-        wsClient.sendUserCommand(
-            commandId = UUID.randomUUID().toString(),
-            action = "UPDATE",
-            userId = userId,
-            displayName = displayName.trim(),
-            role = role.key,
-            isActive = isActive,
-        )
+    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean, newPassword: String = "") {
+        scope.launch(Dispatchers.Default) {
+            val salt = newPassword.takeIf { it.isNotBlank() }?.let { Pbkdf2Helper.generateSaltBase64() }
+            val hash = if (salt != null) {
+                Pbkdf2Helper.deriveHashHex(
+                    newPassword,
+                    android.util.Base64.decode(salt, android.util.Base64.DEFAULT),
+                )
+            } else null
+            wsClient.sendUserCommand(
+                commandId = UUID.randomUUID().toString(),
+                action = "UPDATE",
+                userId = userId,
+                displayName = displayName.trim(),
+                role = role.key,
+                isActive = isActive,
+                passwordHash = hash,
+                salt = salt,
+            )
+        }
+    }
+
+    suspend fun changeOwnPassword(currentPassword: String, newPassword: String) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        val username = _authSession.value.username
+        if (_authSession.value.isOfflinePreview || !_authSession.value.isLoggedIn) {
+            _operationBannerMessage.value = if (isFa) "تغییر رمز در حالت پیش‌نمایش امکان‌پذیر نیست." else "Password change is unavailable in preview mode."
+            return
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
+            return
+        }
+        if (currentPassword.isBlank() || newPassword.length < 8) {
+            _operationBannerMessage.value = if (isFa) "رمز جدید باید حداقل ۸ نویسه داشته باشد." else "New password must be at least 8 characters."
+            return
+        }
+
+        val challengeDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingAuthChallenge = challengeDeferred
+        wsClient.sendAuthChallengeRequest(username)
+        val challenge = withTimeoutOrNull(8_000L) { challengeDeferred.await() }
+        pendingAuthChallenge = null
+        if (challenge == null || challenge.salt.isNullOrBlank() || challenge.nonce.isNullOrBlank()) {
+            _operationBannerMessage.value = challenge?.error ?: if (isFa) "دریافت اطلاعات تأیید رمز فعلی ناموفق بود." else "Could not obtain current-password challenge."
+            return
+        }
+
+        val proof = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveChallengeProof(
+                currentPassword,
+                challenge.salt!!,
+                challenge.nonce!!,
+                challenge.iterations ?: Pbkdf2Helper.DEFAULT_ITERATIONS,
+            )
+        }
+        val newSalt = Pbkdf2Helper.generateSaltBase64()
+        val newHash = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveHashHex(
+                newPassword,
+                android.util.Base64.decode(newSalt, android.util.Base64.DEFAULT),
+            )
+        }
+        val requestId = UUID.randomUUID().toString()
+        val resultDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingPasswordChangeResult = resultDeferred
+        if (!wsClient.sendPasswordChange(requestId, username, proof, challenge.nonce!!, newHash, newSalt)) {
+            pendingPasswordChangeResult = null
+            _operationBannerMessage.value = if (isFa) "ارسال درخواست تغییر رمز ناموفق بود." else "Could not send password change request."
+            return
+        }
+        val result = withTimeoutOrNull(8_000L) { resultDeferred.await() }
+        pendingPasswordChangeResult = null
+        if (result == null) {
+            _operationBannerMessage.value = if (isFa) "پاسخ سرور برای تغییر رمز دریافت نشد." else "No response received for password change."
+        }
     }
 
     fun deleteUser(userId: String) {
