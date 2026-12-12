@@ -150,7 +150,7 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.armHome,
                         icon = Icons.Rounded.Lock,
-                        accentColor = smartColors.onState,
+                        accentColor = smartColors.primaryAccent,
                         enabled = isAdmin,
                         onClick = { onSecurityAction("ARM_HOME", homeSensorIds.toList()) },
                         modifier = Modifier
@@ -178,7 +178,7 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.disarmSystem,
                         icon = Icons.Rounded.LockOpen,
-                        accentColor = smartColors.warning,
+                        accentColor = smartColors.primaryAccent,
                         enabled = isAdmin,
                         onClick = { onSecurityAction("DISARM", null) },
                         modifier = Modifier
@@ -188,7 +188,7 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.acknowledgeAlarm,
                         icon = Icons.Rounded.CheckCircle,
-                        accentColor = smartColors.error,
+                        accentColor = smartColors.primaryAccent,
                         enabled = isAdmin,
                         onClick = { onSecurityAction("ACK_ALARM", null) },
                         modifier = Modifier

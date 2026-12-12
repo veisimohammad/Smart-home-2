@@ -131,24 +131,12 @@ fun RelaysControlScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = strings.relaysTitle,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = smartColors.textPrimary,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = onNavigateHome,
-                                modifier = Modifier.testTag("controls_home_button"),
-                            ) {
-                                Icon(Icons.Rounded.Home, contentDescription = strings.navHome, tint = smartColors.primaryAccent)
-                            }
-                            TextButton(onClick = { showScheduleDialog = true }) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = null)
-                                Text("زمان‌بندی")
-                            }
-                            ConnectionStatusPill(status = connectionStatus)
+                        // In Persian RTL layout, schedule is placed at the right edge.
+                        TextButton(onClick = { showScheduleDialog = true }) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null)
+                            Text("زمان‌بندی")
                         }
+                        ConnectionStatusPill(status = connectionStatus)
                     }
 
                     Row(
@@ -158,7 +146,7 @@ fun RelaysControlScreen(
                         Physical3DActionButton(
                             text = strings.turnAllOn,
                             icon = Icons.Rounded.Power,
-                            accentColor = smartColors.onState,
+                            accentColor = smartColors.primaryAccent,
                             onClick = { pendingMasterAction = true },
                             modifier = Modifier
                                 .weight(1f)
@@ -167,7 +155,7 @@ fun RelaysControlScreen(
                         Physical3DActionButton(
                             text = strings.turnAllOff,
                             icon = Icons.Rounded.PowerOff,
-                            accentColor = smartColors.error,
+                            accentColor = smartColors.primaryAccent,
                             onClick = { pendingMasterAction = false },
                             modifier = Modifier
                                 .weight(1f)

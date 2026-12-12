@@ -127,18 +127,27 @@ fun DashboardScreen(
                             text = buildingName,
                             style = MaterialTheme.typography.labelMedium,
                             color = smartColors.primaryAccent,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = "${strings.welcomeBack} ${authSession.displayName}",
-                            style = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                             color = smartColors.textPrimary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         Spacer(modifier = Modifier.height(6.dp))
                         Text(
                             text = PersianCalendarUtil.formatDateTime(currentTimeMillis, languageCode),
                             style = MaterialTheme.typography.bodySmall,
                             color = smartColors.textSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
 
