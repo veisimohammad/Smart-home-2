@@ -312,6 +312,18 @@ class SmartHomeRepository(
                             "ذخیره سناریو یا زمان‌بندی آن ناموفق بود." else "Failed to save scene or its schedule."
                     }
                 }
+                "logs_clear_ack" -> {
+                    if (msg.success == true) {
+                        eventLogDao.clearAll()
+                        _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تاریخچه رویدادها توسط مدیر پاک شد."
+                        else "Event history cleared by administrator."
+                    } else {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "پاک‌سازی تاریخچه ناموفق بود."
+                        else "Failed to clear event history."
+                    }
+                }
                 "relay_schedules" -> {
                     _relaySchedules.value = msg.schedules.orEmpty().map { dto ->
                         RelaySchedule(
@@ -942,6 +954,20 @@ class SmartHomeRepository(
                 iconKey = icon.key,
             )
         )
+    }
+
+    fun clearEventHistory() {
+        if (_authSession.value.role != UserRole.ADMIN || _authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "فقط مدیر سیستم می‌تواند تاریخچه را پاک کند."
+            else "Only the administrator can clear event history."
+            return
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED || !wsClient.clearEventLogs()) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "ارتباط با سرور برقرار نیست؛ تاریخچه پاک نشد."
+            else "Server is disconnected; history was not cleared."
+        }
     }
 
     fun refreshRelaySchedules() {
