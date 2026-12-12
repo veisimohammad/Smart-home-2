@@ -232,6 +232,7 @@ data class WsIncomingEnvelope(
     val state: String? = null,
     val updated_at: Long? = null,
     val relays: List<WsRelayDto>? = null,
+    val active_relay_count: Int? = null,
     val schedules: List<WsRelayScheduleDto>? = null,
     val results: List<WsBatchChannelResult>? = null,
     // Scene
