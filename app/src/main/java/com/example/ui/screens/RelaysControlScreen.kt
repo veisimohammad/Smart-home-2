@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
@@ -76,6 +77,7 @@ fun RelaysControlScreen(
     relaySchedules: List<RelaySchedule>,
     languageCode: String,
     onRefreshSchedules: () -> Unit,
+    onNavigateHome: () -> Unit,
     onSaveSchedule: (RelaySchedule) -> Unit,
     onDeleteSchedule: (String) -> Unit,
     onToggleRelay: (Int) -> Unit,
@@ -133,6 +135,12 @@ fun RelaysControlScreen(
                             color = smartColors.textPrimary,
                         )
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = onNavigateHome,
+                                modifier = Modifier.minimumInteractiveComponentSize().testTag("controls_home_button"),
+                            ) {
+                                Icon(Icons.Rounded.Home, contentDescription = strings.navHome, tint = smartColors.primaryAccent)
+                            }
                             TextButton(onClick = { showScheduleDialog = true }) {
                                 Icon(Icons.Rounded.Schedule, contentDescription = null)
                                 Text("زمان‌بندی")
