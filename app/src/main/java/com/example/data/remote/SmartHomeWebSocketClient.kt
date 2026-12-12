@@ -53,6 +53,7 @@ class SmartHomeWebSocketClient(
     private val relayScheduleListAdapter = moshi.adapter(WsRelayScheduleList::class.java)
     private val securityCommandAdapter = moshi.adapter(WsSecurityCommand::class.java)
     private val userCommandAdapter = moshi.adapter(WsUserCommand::class.java)
+    private val passwordChangeAdapter = moshi.adapter(WsPasswordChange::class.java)
 
     private val _connectionStatus = MutableStateFlow(ConnectionStatus.DISCONNECTED)
     val connectionStatus: StateFlow<ConnectionStatus> = _connectionStatus.asStateFlow()
@@ -349,6 +350,26 @@ class SmartHomeWebSocketClient(
             )
         )
     }
+
+    fun sendPasswordChange(
+        commandId: String,
+        username: String,
+        proof: String,
+        nonce: String,
+        newPasswordHash: String,
+        newSalt: String,
+    ): Boolean = sendRaw(
+        passwordChangeAdapter.toJson(
+            WsPasswordChange(
+                id = commandId,
+                username = username,
+                proof = proof,
+                nonce = nonce,
+                new_password_hash = newPasswordHash,
+                new_salt = newSalt,
+            )
+        )
+    )
 
     fun sendUserCommand(
         commandId: String,
