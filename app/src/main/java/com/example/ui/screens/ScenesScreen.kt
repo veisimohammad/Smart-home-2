@@ -532,7 +532,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(endDate)
                                 DatePickerDialog(
-                                    context,
+                                    datePickerContext,
                                     android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
                                     selected.get(Calendar.YEAR),
