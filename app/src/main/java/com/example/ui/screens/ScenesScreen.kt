@@ -74,6 +74,8 @@ import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.i18n.LocalAppStrings
+import com.example.ui.components.DualCalendarDatePickerDialog
+import com.example.ui.components.ScheduleTimePickerDialog
 import com.example.ui.i18n.PersianCalendarUtil
 import com.example.ui.theme.LocalSmartHomeColors
 import java.text.SimpleDateFormat
@@ -356,6 +358,9 @@ private fun SceneEditorDialog(
     }
     var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
     var scheduleConnectionError by remember { mutableStateOf(false) }
+    var showStartPicker by remember { mutableStateOf(false) }
+    var showEndPicker by remember { mutableStateOf(false) }
+    var showTimePicker by remember { mutableStateOf(false) }
     var startDate by remember(initial?.schedule?.startDate) {
         mutableStateOf(initial?.schedule?.startDate?.takeIf(::isIsoDate) ?: todayIsoDate())
     }
@@ -470,23 +475,11 @@ private fun SceneEditorDialog(
                         value = PersianCalendarUtil.formatScheduleDate(startDate, languageCode),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(if (strings.isRtl) "تاریخ شروع (شمسی)" else "Start date") },
+                        label = { Text(if (strings.isRtl) "تاریخ شروع (شمسی / میلادی)" else "Start date") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
-                            IconButton(onClick = {
-                                val selected = parseIsoDate(startDate)
-                                DatePickerDialog(
-                                    context,
-                                    { _, year, month, day ->
-                                        startDate = formatIsoDate(year, month, day)
-                                        if (endDate < startDate) endDate = startDate
-                                    },
-                                    selected.get(Calendar.YEAR),
-                                    selected.get(Calendar.MONTH),
-                                    selected.get(Calendar.DAY_OF_MONTH),
-                                ).show()
-                            }) {
+                            IconButton(onClick = { showStartPicker = true }) {
                                 Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ شروع")
                             }
                         },
@@ -499,16 +492,7 @@ private fun SceneEditorDialog(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
-                            IconButton(onClick = {
-                                val parts = startTime.split(":")
-                                TimePickerDialog(
-                                    context,
-                                    { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
-                                    parts.getOrNull(0)?.toIntOrNull() ?: 8,
-                                    parts.getOrNull(1)?.toIntOrNull() ?: 0,
-                                    true,
-                                ).show()
-                            }) {
+                            IconButton(onClick = { showTimePicker = true }) {
                                 Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت شروع")
                             }
                         },
@@ -517,22 +501,11 @@ private fun SceneEditorDialog(
                         value = PersianCalendarUtil.formatScheduleDate(endDate, languageCode),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text(if (strings.isRtl) "تاریخ پایان (شمسی)" else "End date") },
+                        label = { Text(if (strings.isRtl) "تاریخ پایان (شمسی / میلادی)" else "End date") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
-                            IconButton(onClick = {
-                                val selected = parseIsoDate(endDate)
-                                DatePickerDialog(
-                                    context,
-                                    { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
-                                    selected.get(Calendar.YEAR),
-                                    selected.get(Calendar.MONTH),
-                                    selected.get(Calendar.DAY_OF_MONTH),
-                                ).apply {
-                                    datePicker.minDate = parseIsoDate(startDate).timeInMillis
-                                }.show()
-                            }) {
+                            IconButton(onClick = { showEndPicker = true }) {
                                 Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ پایان")
                             }
                         },
@@ -605,6 +578,43 @@ private fun SceneEditorDialog(
             }
         },
     )
+
+    if (showTimePicker) {
+        ScheduleTimePickerDialog(
+            initialTime = startTime,
+            languageCode = languageCode,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { time ->
+                startTime = time
+                showTimePicker = false
+            },
+        )
+    }
+    if (showStartPicker) {
+        DualCalendarDatePickerDialog(
+            initialIso = startDate,
+            minIso = null,
+            languageCode = languageCode,
+            onDismiss = { showStartPicker = false },
+            onConfirm = { iso ->
+                startDate = iso
+                if (endDate < iso) endDate = iso
+                showStartPicker = false
+            },
+        )
+    }
+    if (showEndPicker) {
+        DualCalendarDatePickerDialog(
+            initialIso = endDate,
+            minIso = startDate,
+            languageCode = languageCode,
+            onDismiss = { showEndPicker = false },
+            onConfirm = { iso ->
+                endDate = iso
+                showEndPicker = false
+            },
+        )
+    }
 }
 
 
