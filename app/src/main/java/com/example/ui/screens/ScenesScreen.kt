@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -344,8 +342,6 @@ private fun SceneEditorDialog(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
     val context = LocalContext.current
-    val languageCode = if (strings.isRtl) "fa" else "en"
-    val pickerContext = remember(context, languageCode) { localizedPickerContext(context, languageCode) }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
@@ -480,7 +476,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
-                                    pickerContext,
+                                    context,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
                                         if (endDate < startDate) endDate = startDate
@@ -610,14 +606,6 @@ private fun SceneEditorDialog(
     )
 }
 
-private fun localizedPickerContext(context: Context, languageCode: String): Context {
-    val locale = if (languageCode == "fa") Locale("fa", "IR") else Locale.US
-    val configuration = Configuration(context.resources.configuration).apply {
-        setLocale(locale)
-        setLayoutDirection(locale)
-    }
-    return context.createConfigurationContext(configuration)
-}
 
 private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
