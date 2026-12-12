@@ -189,7 +189,7 @@ fun SmartHomeApp(
                                         }
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = smartColors.secondaryBg,
+                                        containerColor = smartColors.primaryBg,
                                         titleContentColor = smartColors.textPrimary,
                                         navigationIconContentColor = smartColors.primaryAccent,
                                     ),
@@ -201,6 +201,7 @@ fun SmartHomeApp(
                                 NavigationBar(
                                     containerColor = smartColors.secondaryBg,
                                     contentColor = smartColors.textPrimary,
+                                    tonalElevation = 0.dp,
                                 ) {
                                     mainTabs.forEach { tab ->
                                         val selected = currentRoute == tab.route
@@ -220,7 +221,7 @@ fun SmartHomeApp(
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = smartColors.primaryAccent,
                                                 selectedTextColor = smartColors.primaryAccent,
-                                                indicatorColor = smartColors.switchHousing,
+                                                indicatorColor = smartColors.primaryAccent.copy(alpha = 0.18f),
                                                 unselectedIconColor = smartColors.textSecondary,
                                                 unselectedTextColor = smartColors.textSecondary,
                                             ),
