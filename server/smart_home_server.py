@@ -958,7 +958,7 @@ async def main() -> None:
         ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ssl_ctx.load_cert_chain(certfile=cert_file, keyfile=key_file)
 
-    print(f"SMART HOME Raspberry Pi WebSocket Server listening on {host}:{port}/ws (GPIO={GPIO_AVAILABLE})")
+    print(f"SMART HOME WebSocket Server listening on {host}:{port}/ws (GPIO={GPIO_AVAILABLE})")
     async with websockets.serve(handle_client, host, port, ssl=ssl_ctx):
         scheduler_tasks = [
             asyncio.create_task(relay_schedule_loop()),
