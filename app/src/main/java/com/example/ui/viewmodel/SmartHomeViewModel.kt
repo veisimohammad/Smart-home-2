@@ -145,8 +145,14 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         repository.createUser(username, displayName, role, password)
     }
 
-    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean) {
-        repository.updateUser(userId, displayName, role, isActive)
+    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean, newPassword: String = "") {
+        repository.updateUser(userId, displayName, role, isActive, newPassword)
+    }
+
+    fun changeOwnPassword(currentPassword: String, newPassword: String) {
+        viewModelScope.launch {
+            repository.changeOwnPassword(currentPassword, newPassword)
+        }
     }
 
     fun deleteUser(userId: String) {
