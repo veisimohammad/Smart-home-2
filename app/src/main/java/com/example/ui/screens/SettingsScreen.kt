@@ -16,6 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.ArrowDropDown
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -154,7 +157,12 @@ fun SettingsScreen(
                             readOnly = true,
                             label = { Text("تعداد") },
                             singleLine = true,
-                            modifier = Modifier.width(92.dp).clickable { relayCountMenuExpanded = true },
+                            modifier = Modifier.width(112.dp),
+                            trailingIcon = {
+                                IconButton(onClick = { relayCountMenuExpanded = true }) {
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "انتخاب تعداد کلید")
+                                }
+                            },
                         )
                         DropdownMenu(
                             expanded = relayCountMenuExpanded,
