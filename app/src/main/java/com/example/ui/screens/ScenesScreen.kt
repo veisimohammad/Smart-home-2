@@ -2,7 +2,6 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -344,11 +343,6 @@ private fun SceneEditorDialog(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val languageCode = if (strings.isRtl) "fa" else "en"
-    val datePickerContext = remember(context, languageCode) {
-        val configuration = Configuration(context.resources.configuration)
-        configuration.setLocale(Locale.forLanguageTag(if (languageCode == "fa") "fa-IR" else "en-US"))
-        context.createConfigurationContext(configuration)
-    }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
@@ -483,7 +477,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
-                                    datePickerContext,
+                                    context,
                                     android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
@@ -509,7 +503,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val parts = startTime.split(":")
                                 TimePickerDialog(
-                                    datePickerContext,
+                                    context,
                                     android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
                                     parts.getOrNull(0)?.toIntOrNull() ?: 8,
@@ -532,7 +526,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(endDate)
                                 DatePickerDialog(
-                                    datePickerContext,
+                                    context,
                                     android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
                                     selected.get(Calendar.YEAR),
