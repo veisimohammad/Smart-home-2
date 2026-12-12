@@ -31,6 +31,8 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Celebration
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.DateRange
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.FlightTakeoff
@@ -297,6 +299,7 @@ fun ScenesScreen(
             initial = editingScene,
             relays = relays,
             canSchedule = !authSession.isOfflinePreview && connectionStatus == ConnectionStatus.CONNECTED,
+            canEditSchedule = !authSession.isOfflinePreview,
             onDismiss = {
                 creatingNew = false
                 editingScene = null
@@ -315,6 +318,7 @@ private fun SceneEditorDialog(
     initial: SmartScene?,
     relays: List<RelayChannel>,
     canSchedule: Boolean,
+    canEditSchedule: Boolean,
     onDismiss: () -> Unit,
     onSave: (SmartScene) -> Unit,
 ) {
@@ -333,6 +337,7 @@ private fun SceneEditorDialog(
         }
     }
     var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
+    var scheduleConnectionError by remember { mutableStateOf(false) }
     var startDate by remember(initial?.schedule?.startDate) {
         mutableStateOf(initial?.schedule?.startDate?.takeIf(::isIsoDate) ?: todayIsoDate())
     }
@@ -418,36 +423,54 @@ private fun SceneEditorDialog(
                     Checkbox(
                         checked = scheduleEnabled,
                         onCheckedChange = { scheduleEnabled = it },
-                        enabled = canSchedule,
+                        enabled = canEditSchedule,
                     )
                     Text("فعال‌سازی زمان‌بندی")
                 }
-                if (!canSchedule) {
+                if (!canEditSchedule) {
                     Text(
-                        "برای تعریف یا تغییر زمان‌بندی سناریو باید به سرور متصل باشید. حالت آفلاین فقط برای پیش‌نمایش است.",
+                        "در حالت پیش‌نمایش آفلاین، زمان‌بندی قابل تعریف نیست.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smartColors.warning,
+                    )
+                } else if (!canSchedule) {
+                    Text(
+                        "می‌توانید زمان‌بندی را تنظیم کنید؛ برای ذخیره نهایی باید اتصال سرور برقرار باشد.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.warning,
                     )
                 }
-                if (scheduleEnabled && canSchedule) {
+                if (scheduleConnectionError) {
+                    Text(
+                        "اتصال به سرور برقرار نیست؛ زمان‌بندی ذخیره نشد. پس از اتصال دوباره ذخیره کنید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smartColors.error,
+                    )
+                }
+                if (scheduleEnabled && canEditSchedule) {
                     OutlinedTextField(
                         value = PersianCalendarUtil.formatDateDual(startDate),
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("تاریخ شروع (شمسی و میلادی)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            val selected = parseIsoDate(startDate)
-                            DatePickerDialog(
-                                gregorianDatePickerContext(context),
-                                { _, year, month, day ->
-                                    startDate = formatIsoDate(year, month, day)
-                                    if (endDate < startDate) endDate = startDate
-                                },
-                                selected.get(Calendar.YEAR),
-                                selected.get(Calendar.MONTH),
-                                selected.get(Calendar.DAY_OF_MONTH),
-                            ).show()
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val selected = parseIsoDate(startDate)
+                                DatePickerDialog(
+                                    gregorianDatePickerContext(context),
+                                    { _, year, month, day ->
+                                        startDate = formatIsoDate(year, month, day)
+                                        if (endDate < startDate) endDate = startDate
+                                    },
+                                    selected.get(Calendar.YEAR),
+                                    selected.get(Calendar.MONTH),
+                                    selected.get(Calendar.DAY_OF_MONTH),
+                                ).show()
+                            }) {
+                                Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ شروع")
+                            }
                         },
                     )
                     OutlinedTextField(
@@ -456,15 +479,20 @@ private fun SceneEditorDialog(
                         readOnly = true,
                         label = { Text("ساعت شروع") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            val parts = startTime.split(":")
-                            TimePickerDialog(
-                                context,
-                                { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
-                                parts.getOrNull(0)?.toIntOrNull() ?: 8,
-                                parts.getOrNull(1)?.toIntOrNull() ?: 0,
-                                true,
-                            ).show()
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val parts = startTime.split(":")
+                                TimePickerDialog(
+                                    context,
+                                    { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
+                                    parts.getOrNull(0)?.toIntOrNull() ?: 8,
+                                    parts.getOrNull(1)?.toIntOrNull() ?: 0,
+                                    true,
+                                ).show()
+                            }) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت شروع")
+                            }
                         },
                     )
                     OutlinedTextField(
@@ -473,17 +501,22 @@ private fun SceneEditorDialog(
                         readOnly = true,
                         label = { Text("تاریخ پایان (شمسی و میلادی)") },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth().clickable {
-                            val selected = parseIsoDate(endDate)
-                            DatePickerDialog(
-                                gregorianDatePickerContext(context),
-                                { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
-                                selected.get(Calendar.YEAR),
-                                selected.get(Calendar.MONTH),
-                                selected.get(Calendar.DAY_OF_MONTH),
-                            ).apply {
-                                datePicker.minDate = parseIsoDate(startDate).timeInMillis
-                            }.show()
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = {
+                                val selected = parseIsoDate(endDate)
+                                DatePickerDialog(
+                                    gregorianDatePickerContext(context),
+                                    { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
+                                    selected.get(Calendar.YEAR),
+                                    selected.get(Calendar.MONTH),
+                                    selected.get(Calendar.DAY_OF_MONTH),
+                                ).apply {
+                                    datePicker.minDate = parseIsoDate(startDate).timeInMillis
+                                }.show()
+                            }) {
+                                Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ پایان")
+                            }
                         },
                     )
                     Text("روزهای تکرار")
@@ -509,35 +542,39 @@ private fun SceneEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val mapped = targetStates.entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
-                    val timePattern = Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")
-                    val scheduleForSaveEnabled = scheduleEnabled && canSchedule
-                    val scheduleValid = !scheduleForSaveEnabled || (
-                        isIsoDate(startDate) &&
-                            isIsoDate(endDate) &&
-                            timePattern.matches(startTime) &&
-                            endDate >= startDate &&
-                            scheduleDays.isNotEmpty()
-                        )
-                    if (name.isNotBlank() && mapped.isNotEmpty() && scheduleValid) {
-                        onSave(
-                            SmartScene(
-                                id = initial?.id ?: "scene_${UUID.randomUUID()}",
-                                name = name.trim(),
-                                iconKey = initial?.iconKey ?: "custom",
-                                relayTargets = mapped,
-                                isBuiltIn = initial?.isBuiltIn ?: false,
-                                commandDelaysSeconds = mapped.keys.associateWith { delayTexts[it]?.toIntOrNull()?.coerceIn(0, 86400) ?: 0 },
-                                schedule = if (scheduleForSaveEnabled) SceneScheduleConfig(
-                                    enabled = true,
-                                    startDate = startDate,
-                                    startTime = startTime,
-                                    endDate = endDate,
-                                    days = scheduleDays.sorted(),
-                                    timezoneId = java.util.TimeZone.getDefault().id,
-                                ) else initial?.schedule,
+                    if (scheduleEnabled && !canSchedule) {
+                        scheduleConnectionError = true
+                    } else {
+                        val mapped = targetStates.entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+                        val timePattern = Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")
+                        val scheduleForSaveEnabled = scheduleEnabled && canSchedule && canEditSchedule
+                        val scheduleValid = !scheduleForSaveEnabled || (
+                            isIsoDate(startDate) &&
+                                isIsoDate(endDate) &&
+                                timePattern.matches(startTime) &&
+                                endDate >= startDate &&
+                                scheduleDays.isNotEmpty()
                             )
-                        )
+                        if (name.isNotBlank() && mapped.isNotEmpty() && scheduleValid) {
+                            onSave(
+                                SmartScene(
+                                    id = initial?.id ?: "scene_${UUID.randomUUID()}",
+                                    name = name.trim(),
+                                    iconKey = initial?.iconKey ?: "custom",
+                                    relayTargets = mapped,
+                                    isBuiltIn = initial?.isBuiltIn ?: false,
+                                    commandDelaysSeconds = mapped.keys.associateWith { delayTexts[it]?.toIntOrNull()?.coerceIn(0, 86400) ?: 0 },
+                                    schedule = if (scheduleForSaveEnabled) SceneScheduleConfig(
+                                        enabled = true,
+                                        startDate = startDate,
+                                        startTime = startTime,
+                                        endDate = endDate,
+                                        days = scheduleDays.sorted(),
+                                        timezoneId = java.util.TimeZone.getDefault().id,
+                                    ) else initial?.schedule,
+                                )
+                            )
+                        }
                     }
                 }
             ) {
