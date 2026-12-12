@@ -93,6 +93,10 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun updateActiveRelayCount(count: Int) {
+        repository.updateActiveRelayCount(count)
+    }
+
     fun clearEventHistory() {
         repository.clearEventHistory()
     }
