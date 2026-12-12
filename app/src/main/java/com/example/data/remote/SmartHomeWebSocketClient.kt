@@ -210,6 +210,10 @@ class SmartHomeWebSocketClient(
         return sendRaw(relayCommandAdapter.toJson(cmd))
     }
 
+    fun clearEventLogs(requestId: String = UUID.randomUUID().toString()): Boolean {
+        return sendRaw("""{"type":"logs_clear","id":"$requestId"}""")
+    }
+
     fun sendStatusRequest(requestId: String = UUID.randomUUID().toString()): Boolean {
         return sendRaw(statusRequestAdapter.toJson(WsStatusRequest(id = requestId)))
     }
