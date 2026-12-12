@@ -67,6 +67,7 @@ import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.components.RelayIconMapper
 import com.example.ui.components.RelayWallSwitchCard
+import com.example.ui.components.ScheduleTimePickerDialog
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalSmartHomeColors
 
@@ -334,6 +335,8 @@ private fun RelaySchedulesDialog(
     var selectedChannel by remember { mutableStateOf(relays.firstOrNull()?.channel ?: 1) }
     var channelMenuExpanded by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("08:00") }
+    var showTimePicker by remember { mutableStateOf(false) }
+    val languageCode = if (LocalAppStrings.current.isRtl) "fa" else "en"
     var turnOn by remember { mutableStateOf(true) }
     var selectedDays by remember { mutableStateOf(setOf(0, 1, 2, 3, 4, 5, 6)) }
     val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
@@ -431,16 +434,7 @@ private fun RelaySchedulesDialog(
                     modifier = Modifier.fillMaxWidth(),
                     trailingIcon = {
                         IconButton(
-                            onClick = {
-                                val parts = timeText.split(":")
-                                TimePickerDialog(
-                                    context,
-                                    { _, hour, minute -> timeText = "%02d:%02d".format(java.util.Locale.US, hour, minute) },
-                                    parts.getOrNull(0)?.toIntOrNull() ?: 8,
-                                    parts.getOrNull(1)?.toIntOrNull() ?: 0,
-                                    true,
-                                ).show()
-                            },
+                            onClick = { showTimePicker = true },
                             enabled = canEdit,
                         ) {
                             Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت")
@@ -497,4 +491,16 @@ private fun RelaySchedulesDialog(
             TextButton(onClick = onDismiss) { Text("بستن") }
         },
     )
+
+    if (showTimePicker) {
+        ScheduleTimePickerDialog(
+            initialTime = timeText,
+            languageCode = languageCode,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { time ->
+                timeText = time
+                showTimePicker = false
+            },
+        )
+    }
 }
