@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -84,13 +85,14 @@ fun LoginScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(smartColors.primaryBg)
             .background(
                 brush = Brush.verticalGradient(
                     colors = listOf(
-                        smartColors.primaryBg,
-                        smartColors.secondaryBg,
-                        smartColors.primaryBg,
-                    )
+                        smartColors.primaryAccent.copy(alpha = 0.16f),
+                        Color.Transparent,
+                    ),
+                    endY = 900f,
                 )
             )
             .statusBarsPadding()
@@ -118,18 +120,12 @@ fun LoginScreen(
             // 3D Hardware Logo Emblem
             Box(
                 modifier = Modifier
-                    .size(112.dp)
-                    .clip(RoundedCornerShape(28.dp))
+                    .size(96.dp)
+                    .clip(RoundedCornerShape(30.dp))
                     .border(
-                        width = 1.5.dp,
-                        brush = Brush.linearGradient(
-                            colors = listOf(
-                                smartColors.primaryAccent.copy(alpha = 0.65f),
-                                smartColors.specularHighlight,
-                                smartColors.onState.copy(alpha = 0.45f),
-                            )
-                        ),
-                        shape = RoundedCornerShape(28.dp),
+                        width = 1.dp,
+                        color = smartColors.primaryAccent.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(30.dp),
                     ),
             ) {
                 Image(
@@ -144,24 +140,22 @@ fun LoginScreen(
                 Text(
                     text = strings.appName,
                     style = MaterialTheme.typography.headlineLarge.copy(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                     ),
-                    color = smartColors.primaryAccent,
+                    color = smartColors.textPrimary,
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = strings.loginWelcome,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = smartColors.textPrimary,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = smartColors.primaryAccent,
                     textAlign = TextAlign.Center,
                 )
             }
 
             // 3D Login Form Panel
             GlassmorphicCard(
-                cornerRadius = 26.dp,
-                accentGlow = smartColors.primaryAccent,
+                cornerRadius = 28.dp,
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     val fieldColors = OutlinedTextFieldDefaults.colors(
@@ -172,6 +166,8 @@ fun LoginScreen(
                         cursorColor = smartColors.primaryAccent,
                         focusedTextColor = smartColors.textPrimary,
                         unfocusedTextColor = smartColors.textPrimary,
+                        focusedContainerColor = smartColors.recessedSwitchSurface,
+                        unfocusedContainerColor = smartColors.recessedSwitchSurface.copy(alpha = 0.6f),
                     )
 
                     // Username BEFORE Password
@@ -192,7 +188,7 @@ fun LoginScreen(
                             imeAction = ImeAction.Next,
                         ),
                         colors = fieldColors,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("username_input"),
@@ -232,7 +228,7 @@ fun LoginScreen(
                             onDone = { onLogin(username, password) }
                         ),
                         colors = fieldColors,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(18.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("password_input"),
