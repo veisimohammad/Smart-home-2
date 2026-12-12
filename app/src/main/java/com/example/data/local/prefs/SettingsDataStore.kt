@@ -23,6 +23,7 @@ data class AppPreferencesSnapshot(
     val language: AppLanguage = AppLanguage.PERSIAN,
     val darkTheme: Boolean = true,
     val lastUsername: String = "",
+    val activeRelayCount: Int = 16,
     val notificationPrefs: NotificationPrefs = NotificationPrefs(),
 )
 
@@ -37,6 +38,7 @@ class SettingsDataStore(private val context: Context) {
         val LANGUAGE = stringPreferencesKey("language_code")
         val DARK_THEME = booleanPreferencesKey("dark_theme")
         val LAST_USERNAME = stringPreferencesKey("last_username")
+        val ACTIVE_RELAY_COUNT = intPreferencesKey("active_relay_count")
         val NOTIF_RELAYS = booleanPreferencesKey("notif_relays")
         val NOTIF_SECURITY = booleanPreferencesKey("notif_security")
         val NOTIF_SENSORS = booleanPreferencesKey("notif_sensors")
@@ -57,6 +59,7 @@ class SettingsDataStore(private val context: Context) {
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: "fa"),
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
             lastUsername = prefs[Keys.LAST_USERNAME] ?: "",
+            activeRelayCount = (prefs[Keys.ACTIVE_RELAY_COUNT] ?: 16).coerceIn(1, 16),
             notificationPrefs = NotificationPrefs(
                 relayChanges = prefs[Keys.NOTIF_RELAYS] ?: true,
                 securityEvents = prefs[Keys.NOTIF_SECURITY] ?: true,
@@ -74,6 +77,12 @@ class SettingsDataStore(private val context: Context) {
             prefs[Keys.WS_PATH] = config.path.trim().ifEmpty { "/ws" }
             prefs[Keys.USE_WSS] = config.useWss
             prefs[Keys.BUILDING_NAME] = config.buildingName.trim()
+        }
+    }
+
+    suspend fun updateActiveRelayCount(count: Int) {
+        context.smartHomeDataStore.edit { prefs ->
+            prefs[Keys.ACTIVE_RELAY_COUNT] = count.coerceIn(1, 16)
         }
     }
 
