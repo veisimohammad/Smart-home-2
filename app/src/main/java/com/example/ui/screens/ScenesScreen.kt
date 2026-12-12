@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -325,6 +323,7 @@ private fun SceneEditorDialog(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
     val context = LocalContext.current
+    val languageCode = if (strings.isRtl) "fa" else "en"
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
@@ -346,7 +345,7 @@ private fun SceneEditorDialog(
         mutableStateOf(initial?.schedule?.endDate?.takeIf(::isIsoDate)?.takeIf { it >= startDate } ?: startDate)
     }
     var scheduleDays by remember { mutableStateOf(initial?.schedule?.days?.toSet() ?: setOf(0, 1, 2, 3, 4, 5, 6)) }
-    val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
+    val dayLabels = if (strings.isRtl) listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه") else listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -449,17 +448,17 @@ private fun SceneEditorDialog(
                 }
                 if (scheduleEnabled && canEditSchedule) {
                     OutlinedTextField(
-                        value = PersianCalendarUtil.formatDateDual(startDate),
+                        value = PersianCalendarUtil.formatScheduleDate(startDate, languageCode),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("تاریخ شروع (شمسی و میلادی)") },
+                        label = { Text(if (strings.isRtl) "تاریخ شروع (شمسی)" else "Start date") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = {
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
-                                    gregorianDatePickerContext(context),
+                                    context,
                                     android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
@@ -478,7 +477,7 @@ private fun SceneEditorDialog(
                         value = startTime,
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("ساعت شروع") },
+                        label = { Text(if (strings.isRtl) "ساعت شروع" else "Start time") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
@@ -498,10 +497,10 @@ private fun SceneEditorDialog(
                         },
                     )
                     OutlinedTextField(
-                        value = PersianCalendarUtil.formatDateDual(endDate),
+                        value = PersianCalendarUtil.formatScheduleDate(endDate, languageCode),
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("تاریخ پایان (شمسی و میلادی)") },
+                        label = { Text(if (strings.isRtl) "تاریخ پایان (شمسی)" else "End date") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
@@ -522,7 +521,7 @@ private fun SceneEditorDialog(
                             }
                         },
                     )
-                    Text("روزهای تکرار")
+                    Text(if (strings.isRtl) "روزهای تکرار" else "Repeat days")
                     dayLabels.forEachIndexed { index, label ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
@@ -590,13 +589,6 @@ private fun SceneEditorDialog(
             }
         },
     )
-}
-
-private fun gregorianDatePickerContext(context: Context): Context {
-    val configuration = Configuration(context.resources.configuration).apply {
-        setLocale(Locale.US)
-    }
-    return context.createConfigurationContext(configuration)
 }
 
 private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
