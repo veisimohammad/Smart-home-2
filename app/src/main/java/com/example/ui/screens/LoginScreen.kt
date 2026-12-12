@@ -83,7 +83,7 @@ fun LoginScreen(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
 
-    var username by rememberSaveable { mutableStateOf("") }
+    var username by rememberSaveable(lastUsername) { mutableStateOf(lastUsername) }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
 
