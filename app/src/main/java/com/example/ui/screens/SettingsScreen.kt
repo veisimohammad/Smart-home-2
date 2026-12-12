@@ -149,10 +149,10 @@ fun SettingsScreen(
                         onSaveServerConfig(
                             ServerConfig(
                                 host = host.trim().ifEmpty { "192.168.1.100" },
-                                port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8765,
+                                port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766,
                                 path = wsPath.trim().ifEmpty { "/ws" },
                                 useWss = useWss,
-                                buildingName = buildingName.trim().ifEmpty { "ساختمان هوشمند رایمون و رایان" },
+                                buildingName = buildingName.trim().ifEmpty { "ساختمان هوشمند رایان و رایمون" },
                             ),
                             !authSession.isOfflinePreview,
                         )
