@@ -22,20 +22,17 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Login
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.WifiOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -62,7 +59,6 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
-import com.example.domain.model.ServerConfig
 import com.example.ui.components.ConnectionStatusPill
 import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.Physical3DActionButton
@@ -74,11 +70,9 @@ import com.example.ui.theme.LocalSmartHomeColors
 fun LoginScreen(
     authSession: AuthSession,
     connectionStatus: ConnectionStatus,
-    serverConfig: ServerConfig,
     lastUsername: String,
     onLogin: (String, String) -> Unit,
     onEnterOfflinePreview: (String) -> Unit,
-    onSaveServerConfig: (ServerConfig) -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
@@ -86,7 +80,6 @@ fun LoginScreen(
     var username by rememberSaveable(lastUsername) { mutableStateOf(lastUsername) }
     var password by rememberSaveable { mutableStateOf("") }
     var passwordVisible by rememberSaveable { mutableStateOf(false) }
-    var showServerSettings by rememberSaveable { mutableStateOf(false) }
 
     Box(
         modifier = Modifier
@@ -278,14 +271,6 @@ fun LoginScreen(
                 }
             }
 
-            // Explicit Offline UI Preview entry (never spoofs server confirmation)
-            TextButton(
-                onClick = { showServerSettings = true },
-                modifier = Modifier.testTag("login_server_settings_button"),
-            ) {
-                Text(strings.serverSettingsButton, color = smartColors.primaryAccent)
-            }
-
             TextButton(
                 onClick = { onEnterOfflinePreview(username) },
                 modifier = Modifier.testTag("offline_preview_button"),
@@ -306,88 +291,4 @@ fun LoginScreen(
         }
     }
 
-    if (showServerSettings) {
-        ServerEndpointDialog(
-            initialConfig = serverConfig,
-            onDismiss = { showServerSettings = false },
-            onSave = { updated ->
-                onSaveServerConfig(updated)
-                showServerSettings = false
-            },
-        )
-    }
-}
-
-@Composable
-fun ServerEndpointDialog(
-    initialConfig: ServerConfig,
-    onDismiss: () -> Unit,
-    onSave: (ServerConfig) -> Unit,
-) {
-    val strings = LocalAppStrings.current
-    var host by remember { mutableStateOf(initialConfig.host) }
-    var port by remember { mutableStateOf(initialConfig.port.toString()) }
-    var path by remember { mutableStateOf(initialConfig.path) }
-    var useWss by remember { mutableStateOf(initialConfig.useWss) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(strings.serverSettingsButton) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text(strings.serverIpLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it.filter { ch -> ch.isDigit() } },
-                    label = { Text(strings.serverPortLabel) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = path,
-                    onValueChange = { path = it },
-                    label = { Text(strings.wsPathLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(strings.useWssLabel, style = MaterialTheme.typography.bodyMedium)
-                    Switch(checked = useWss, onCheckedChange = { useWss = it })
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val parsedPort = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766
-                    onSave(
-                        initialConfig.copy(
-                            host = host.trim().ifEmpty { "192.168.1.100" },
-                            port = parsedPort,
-                            path = path.trim().ifEmpty { "/ws" },
-                            useWss = useWss,
-                        )
-                    )
-                }
-            ) {
-                Text(strings.save)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(strings.cancel)
-            }
-        },
-    )
 }
