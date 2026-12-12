@@ -104,6 +104,8 @@ class SmartHomeServerState:
             "mode": "disarmed",
             "active_alerts": [],
             "alert_history": [],
+            "arm_home_sensor_ids": ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"],
+            "arm_away_sensor_ids": ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"],
             "updated_by": "system",
             "updated_at": int(time.time() * 1000),
         }
@@ -147,6 +149,9 @@ class SmartHomeServerState:
                     self.relays[ch] = item
             if "security" in saved:
                 self.security = saved["security"]
+            default_sensor_ids = ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"]
+            self.security.setdefault("arm_home_sensor_ids", default_sensor_ids)
+            self.security.setdefault("arm_away_sensor_ids", default_sensor_ids)
         else:
             self.save_persistent_state()
 
@@ -377,6 +382,8 @@ async def handle_client(ws: Any) -> None:
                     "security_mode": state.security["mode"],
                     "active_alerts": state.security["active_alerts"],
                     "alert_history": state.security["alert_history"],
+                    "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                    "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
                     "updated_by": state.security["updated_by"],
                     "updated_at": state.security["updated_at"],
                     "power": state.power,
@@ -686,10 +693,28 @@ async def handle_client(ws: Any) -> None:
                     continue
                 act = (msg.get("action") or "").upper()
                 now = int(time.time() * 1000)
-                if act == "ARM_HOME":
-                    state.security["mode"] = "armed_home"
-                elif act == "ARM_AWAY":
-                    state.security["mode"] = "armed_away"
+                if act in {"ARM_HOME", "ARM_AWAY"}:
+                    requested_sensor_ids = msg.get("sensor_ids")
+                    known_sensor_ids = {sensor["id"] for sensor in state.sensors}
+                    selected_sensor_ids = sorted({
+                        str(sensor_id) for sensor_id in (requested_sensor_ids or [])
+                        if str(sensor_id) in known_sensor_ids
+                    }) if isinstance(requested_sensor_ids, list) else []
+                    if not selected_sensor_ids:
+                        await ws.send(json.dumps({
+                            "type": "security_update",
+                            "security_mode": state.security["mode"],
+                            "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                            "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
+                            "error": "برای مسلح‌سازی، دست‌کم یک حسگر معتبر انتخاب کنید.",
+                        }, ensure_ascii=False))
+                        continue
+                    if act == "ARM_HOME":
+                        state.security["arm_home_sensor_ids"] = selected_sensor_ids
+                        state.security["mode"] = "armed_home"
+                    else:
+                        state.security["arm_away_sensor_ids"] = selected_sensor_ids
+                        state.security["mode"] = "armed_away"
                 elif act == "DISARM":
                     state.security["mode"] = "disarmed"
                 elif act == "ACK_ALARM":
@@ -710,6 +735,8 @@ async def handle_client(ws: Any) -> None:
                     "security_mode": state.security["mode"],
                     "active_alerts": state.security["active_alerts"],
                     "alert_history": state.security["alert_history"],
+                    "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                    "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
                     "updated_by": actor,
                     "updated_at": now,
                 })
