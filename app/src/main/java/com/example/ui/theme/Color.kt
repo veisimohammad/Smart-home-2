@@ -5,42 +5,42 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 // Core Dark System Palette (from specification)
-val PrimaryBackgroundDark = Color(0xFF101827)
-val SecondaryBackgroundDark = Color(0xFF172438)
-val SwitchHousingDark = Color(0xFF202F43)
-val RaisedSwitchSurfaceDark = Color(0xFF2B3D52)
-val RecessedSwitchSurfaceDark = Color(0xFF162131)
+val PrimaryBackgroundDark = Color(0xFF0A0F1C)
+val SecondaryBackgroundDark = Color(0xFF111827)
+val SwitchHousingDark = Color(0xFF1A2236)
+val RaisedSwitchSurfaceDark = Color(0xFF243049)
+val RecessedSwitchSurfaceDark = Color(0xFF0E1524)
 
 // Core Light System Palette
-val PrimaryBackgroundLight = Color(0xFFF0F4F9)
+val PrimaryBackgroundLight = Color(0xFFF4F6FB)
 val SecondaryBackgroundLight = Color(0xFFFFFFFF)
-val SwitchHousingLight = Color(0xFFE1E8F0)
-val RaisedSwitchSurfaceLight = Color(0xFFF7FAFC)
-val RecessedSwitchSurfaceLight = Color(0xFFD5DFEA)
+val SwitchHousingLight = Color(0xFFE9EDF5)
+val RaisedSwitchSurfaceLight = Color(0xFFFFFFFF)
+val RecessedSwitchSurfaceLight = Color(0xFFDDE4EF)
 
 // Semantic Accents & States
-val AccentTurquoise = Color(0xFF16D9D0)
-val AccentTurquoiseDark = Color(0xFF0E9F98)
-val StateOnEmerald = Color(0xFF35E58D)
-val StateOnEmeraldDark = Color(0xFF1FA664)
+val AccentTurquoise = Color(0xFF2DD4BF)
+val AccentTurquoiseDark = Color(0xFF0D9488)
+val StateOnEmerald = Color(0xFF34D399)
+val StateOnEmeraldDark = Color(0xFF059669)
 val StateOffSlate = Color(0xFF718096)
 val StateWarningAmber = Color(0xFFFFB547)
 val StateErrorRed = Color(0xFFFF5555)
 
 // Text & Border Tokens
-val TextPrimaryDark = Color(0xFFF1F5F9)
+val TextPrimaryDark = Color(0xFFF8FAFC)
 val TextSecondaryDark = Color(0xFF94A3B8)
 val TextMutedDark = Color(0xFF64748B)
-val BorderGlassDark = Color(0xFF334760)
+val BorderGlassDark = Color(0xFF263149)
 val HighlightSpecularDark = Color(0x28FFFFFF)
 val ShadowDeepDark = Color(0xCC060B14)
 
 val TextPrimaryLight = Color(0xFF0F172A)
 val TextSecondaryLight = Color(0xFF475569)
 val TextMutedLight = Color(0xFF64748B)
-val BorderGlassLight = Color(0xFFCBD5E1)
+val BorderGlassLight = Color(0xFFE2E8F0)
 val HighlightSpecularLight = Color(0xCCFFFFFF)
-val ShadowDeepLight = Color(0x331E293B)
+val ShadowDeepLight = Color(0x1A1E293B)
 
 @Immutable
 data class SmartHomeColors(
@@ -70,7 +70,7 @@ val DarkSmartHomeColors = SmartHomeColors(
     primaryBg = PrimaryBackgroundDark,
     secondaryBg = SecondaryBackgroundDark,
     switchHousing = SwitchHousingDark,
-    switchHousingOuterRim = Color(0xFF283A52),
+    switchHousingOuterRim = Color(0xFF222C45),
     raisedSwitchSurface = RaisedSwitchSurfaceDark,
     recessedSwitchSurface = RecessedSwitchSurfaceDark,
     primaryAccent = AccentTurquoise,
@@ -84,7 +84,7 @@ val DarkSmartHomeColors = SmartHomeColors(
     glassBorder = BorderGlassDark,
     specularHighlight = HighlightSpecularDark,
     deepShadow = ShadowDeepDark,
-    cardGlassSurface = Color(0xCC172438),
+    cardGlassSurface = Color(0xFF131B2E),
 )
 
 val LightSmartHomeColors = SmartHomeColors(
@@ -106,7 +106,7 @@ val LightSmartHomeColors = SmartHomeColors(
     glassBorder = BorderGlassLight,
     specularHighlight = HighlightSpecularLight,
     deepShadow = ShadowDeepLight,
-    cardGlassSurface = Color(0xE6FFFFFF),
+    cardGlassSurface = Color(0xFFFFFFFF),
 )
 
 val LocalSmartHomeColors = staticCompositionLocalOf { DarkSmartHomeColors }
