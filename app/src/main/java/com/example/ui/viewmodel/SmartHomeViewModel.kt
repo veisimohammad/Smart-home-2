@@ -133,8 +133,8 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         repository.clearSceneProgress()
     }
 
-    fun sendSecurityAction(action: String) {
-        repository.sendSecurityAction(action)
+    fun sendSecurityAction(action: String, sensorIds: List<String>? = null) {
+        repository.sendSecurityAction(action, sensorIds)
     }
 
     fun refreshUsers() {
