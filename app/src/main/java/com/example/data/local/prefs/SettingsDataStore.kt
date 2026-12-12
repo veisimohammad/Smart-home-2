@@ -12,7 +12,8 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.ServerConfig
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map\nimport kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 private val Context.smartHomeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "smart_home_settings"
