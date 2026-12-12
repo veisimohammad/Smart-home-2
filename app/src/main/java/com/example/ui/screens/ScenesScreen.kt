@@ -2,8 +2,6 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.content.Context
-import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -459,7 +457,8 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
-                                    gregorianDatePickerContext(context),
+                                    context,
+                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
                                         if (endDate < startDate) endDate = startDate
@@ -485,6 +484,7 @@ private fun SceneEditorDialog(
                                 val parts = startTime.split(":")
                                 TimePickerDialog(
                                     context,
+                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
                                     parts.getOrNull(0)?.toIntOrNull() ?: 8,
                                     parts.getOrNull(1)?.toIntOrNull() ?: 0,
@@ -506,7 +506,8 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(endDate)
                                 DatePickerDialog(
-                                    gregorianDatePickerContext(context),
+                                    context,
+                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
                                     selected.get(Calendar.YEAR),
                                     selected.get(Calendar.MONTH),
@@ -587,13 +588,6 @@ private fun SceneEditorDialog(
             }
         },
     )
-}
-
-private fun gregorianDatePickerContext(context: Context): Context {
-    val configuration = Configuration(context.resources.configuration).apply {
-        setLocale(Locale.US)
-    }
-    return context.createConfigurationContext(configuration)
 }
 
 private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
