@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -73,6 +74,7 @@ fun DashboardScreen(
     sensors: List<SensorDevice>,
     powerTelemetry: PowerTelemetry,
     onRefresh: () -> Unit,
+    onLogout: () -> Unit,
     onNavigateToRelays: () -> Unit,
     onNavigateToScenes: () -> Unit,
     onNavigateToSecurity: () -> Unit,
@@ -150,6 +152,16 @@ fun DashboardScreen(
                                 imageVector = Icons.Rounded.Refresh,
                                 contentDescription = strings.reconnectServer,
                                 tint = smartColors.primaryAccent,
+                            )
+                        }
+                        IconButton(
+                            onClick = onLogout,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("dashboard_disconnect"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Logout,
+                                contentDescription = strings.logoutButton,
+                                tint = smartColors.error,
                             )
                         }
                     }
