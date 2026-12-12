@@ -210,6 +210,11 @@ class SmartHomeWebSocketClient(
         return sendRaw(relayCommandAdapter.toJson(cmd))
     }
 
+    fun updateActiveRelayCount(count: Int, requestId: String = UUID.randomUUID().toString()): Boolean {
+        val safeCount = count.coerceIn(1, 16)
+        return sendRaw("""{"type":"relay_config_update","id":"$requestId","active_relay_count":$safeCount}""")
+    }
+
     fun clearEventLogs(requestId: String = UUID.randomUUID().toString()): Boolean {
         return sendRaw("""{"type":"logs_clear","id":"$requestId"}""")
     }
