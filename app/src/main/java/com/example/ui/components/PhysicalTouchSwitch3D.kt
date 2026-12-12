@@ -350,14 +350,13 @@ fun RelayWallSwitchCard(
                 // Recessed Switch Well + Raised Tactile Touch Pad Canvas
                 Canvas(
                     modifier = Modifier
-                        .fillMaxWidth(0.84f)
-                        .height(62.dp)
+                        .fillMaxSize()
                         .scale(pressScale)
                         .offset(y = padOffsetY)
                 ) {
-                    val wellRadius = 14.dp.toPx()
-                    val padInset = 5.dp.toPx()
-                    val padRadius = 11.dp.toPx()
+                    val wellRadius = 18.dp.toPx()
+                    val padInset = 6.dp.toPx()
+                    val padRadius = 14.dp.toPx()
 
                     // Inner recessed trough
                     drawRoundRect(
@@ -516,7 +515,7 @@ fun RelayWallSwitchCard(
                             isOn -> smartColors.onState
                             else -> smartColors.offState
                         },
-                        modifier = Modifier.size(22.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
