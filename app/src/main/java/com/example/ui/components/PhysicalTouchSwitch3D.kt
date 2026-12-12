@@ -515,7 +515,7 @@ fun RelayWallSwitchCard(
                             isOn -> smartColors.onState
                             else -> smartColors.offState
                         },
-                        modifier = Modifier.size(26.dp),
+                        modifier = Modifier.size(32.dp),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
