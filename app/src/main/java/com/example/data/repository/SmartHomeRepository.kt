@@ -976,8 +976,10 @@ class SmartHomeRepository(
 
     fun updateActiveRelayCount(count: Int) {
         val safeCount = count.coerceIn(1, 16)
+        // Built-in example scenes are templates, not persisted user configurations.
+        // They must not block an administrator from reducing the active key count.
         val hasLocalSceneReferences = scenes.value.any { scene ->
-            scene.relayTargets.keys.any { channel -> channel > safeCount }
+            !scene.isBuiltIn && scene.relayTargets.keys.any { channel -> channel > safeCount }
         }
         val hasLocalScheduleReferences = relaySchedules.value.any { it.channel > safeCount }
         if (hasLocalSceneReferences || hasLocalScheduleReferences) {
