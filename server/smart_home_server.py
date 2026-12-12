@@ -437,7 +437,7 @@ async def handle_client(ws: Any) -> None:
                     "power": state.power,
                     "hardware": {"mode": state.driver.mode, "simulation": state.driver.is_simulation, "gpio_available": GPIO_AVAILABLE},
                     "users": [
-                        {k: v for k, v in u.items() if k not in ("password_hash", "salt")}
+                        {k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")}
                         for u in state.users.values()
                     ] if role == "admin" else None,
                     "logs": state.logs[:100] if role == "admin" else [],
@@ -846,7 +846,7 @@ async def handle_client(ws: Any) -> None:
                         USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 await ws.send(json.dumps({
                     "type": "users_list",
-                    "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt")} for u in state.users.values()],
+                    "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")} for u in state.users.values()],
                 }, ensure_ascii=False))
 
     finally:
