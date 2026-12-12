@@ -13,6 +13,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Error
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PowerSettingsNew
@@ -20,7 +21,10 @@ import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.Wifi
 import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -45,12 +49,14 @@ import com.example.ui.theme.LocalSmartHomeColors
 fun LogsScreen(
     logs: List<EventLogItem>,
     languageCode: String,
+    onClearHistory: () -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
 
     var selectedType by remember { mutableStateOf<EventType?>(null) }
     var todayOnly by remember { mutableStateOf(false) }
+    var showClearConfirmation by remember { mutableStateOf(false) }
 
     val todayKey = remember { PersianCalendarUtil.formatDateKey(System.currentTimeMillis()) }
 
@@ -67,6 +73,17 @@ fun LogsScreen(
             .fillMaxSize()
             .testTag("logs_screen"),
     ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(strings.logsTitle, style = MaterialTheme.typography.titleMedium, color = smartColors.textPrimary)
+            IconButton(onClick = { showClearConfirmation = true }, modifier = Modifier.testTag("clear_history_button")) {
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = "پاک‌کردن تاریخچه", tint = smartColors.error)
+            }
+        }
+
         // Date & Event Type Filter Bars
         Column(modifier = Modifier.fillMaxWidth()) {
             LazyRow(
@@ -157,5 +174,22 @@ fun LogsScreen(
                 }
             }
         }
+    }
+
+    if (showClearConfirmation) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirmation = false },
+            title = { Text("پاک‌کردن تاریخچه رویدادها") },
+            text = { Text("تمام گزارش‌های ذخیره‌شده روی سرور و این دستگاه پاک می‌شوند. این عملیات قابل بازگشت نیست. ادامه می‌دهید؟") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showClearConfirmation = false
+                    onClearHistory()
+                }) { Text("پاک‌کردن تاریخچه") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirmation = false }) { Text(strings.cancel) }
+            },
+        )
     }
 }
