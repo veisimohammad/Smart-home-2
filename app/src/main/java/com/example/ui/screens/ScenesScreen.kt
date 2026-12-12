@@ -84,8 +84,6 @@ import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
-private val protectedBuiltInSceneIds = setOf("scene_home", "scene_away", "scene_sleep", "scene_party", "scene_vacation", "scene_all_off")
-
 @Composable
 fun ScenesScreen(
     authSession: AuthSession,
@@ -266,7 +264,7 @@ fun ScenesScreen(
                                     tint = smartColors.textSecondary,
                                 )
                             }
-                            if (authSession.role.key == "admin" && scene.id !in protectedBuiltInSceneIds) {
+                            if (authSession.role.key == "admin") {
                                 IconButton(
                                     onClick = { scenePendingDeletion = scene },
                                     modifier = Modifier.minimumInteractiveComponentSize(),
