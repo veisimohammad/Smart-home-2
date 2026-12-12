@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -8,11 +10,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -48,6 +53,7 @@ fun SettingsScreen(
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (Boolean) -> Unit,
     onNotificationPrefsChange: (NotificationPrefs) -> Unit,
+    onActiveRelayCountChange: (Int) -> Unit,
     onLogout: () -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
@@ -59,6 +65,7 @@ fun SettingsScreen(
     var useWss by remember(preferences.serverConfig.useWss) { mutableStateOf(preferences.serverConfig.useWss) }
     var buildingName by remember(preferences.serverConfig.buildingName) { mutableStateOf(preferences.serverConfig.buildingName) }
     var savedBanner by remember { mutableStateOf(false) }
+    var relayCountMenuExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -129,6 +136,41 @@ fun SettingsScreen(
                 ) {
                     Text(strings.useWssLabel, style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
                     Switch(checked = useWss, onCheckedChange = { useWss = it })
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("تعداد کلیدهای فعال", style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
+                        Text("قابل تنظیم از ۱ تا ۱۶ کلید", style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                    }
+                    Box {
+                        OutlinedTextField(
+                            value = preferences.activeRelayCount.toString(),
+                            onValueChange = {},
+                            readOnly = true,
+                            label = { Text("تعداد") },
+                            singleLine = true,
+                            modifier = Modifier.width(92.dp).clickable { relayCountMenuExpanded = true },
+                        )
+                        DropdownMenu(
+                            expanded = relayCountMenuExpanded,
+                            onDismissRequest = { relayCountMenuExpanded = false },
+                        ) {
+                            (1..16).forEach { count ->
+                                DropdownMenuItem(
+                                    text = { Text("$count کلید") },
+                                    onClick = {
+                                        relayCountMenuExpanded = false
+                                        onActiveRelayCountChange(count)
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
 
                 if (savedBanner) {
