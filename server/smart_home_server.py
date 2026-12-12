@@ -52,10 +52,26 @@ if SERVER_MODE not in {"simulation", "hardware"}:
     raise RuntimeError("SMARTHOME_MODE must be 'simulation' or 'hardware'")
 
 
-def pbkdf2_hex(password: str, salt_b64: str, iterations: int = 100_000) -> str:
+PASSWORD_HASH_ITERATIONS = 600_000
+
+
+def pbkdf2_hex(password: str, salt_b64: str, iterations: int = PASSWORD_HASH_ITERATIONS) -> str:
     salt = base64.b64decode(salt_b64)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=32)
     return dk.hex()
+
+
+def valid_password_material(password_hash: Any, salt_b64: Any) -> bool:
+    if not isinstance(password_hash, str) or len(password_hash) != 64:
+        return False
+    if any(ch not in "0123456789abcdefABCDEF" for ch in password_hash):
+        return False
+    if not isinstance(salt_b64, str):
+        return False
+    try:
+        return len(base64.b64decode(salt_b64, validate=True)) == 16
+    except Exception:
+        return False
 
 
 class HardwareRelayDriver:
@@ -334,7 +350,7 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "salt": user["salt"],
                     "nonce": nonce,
-                    "iterations": 100_000,
+                    "iterations": PASSWORD_HASH_ITERATIONS,
                 }))
                 continue
 
@@ -367,6 +383,36 @@ async def handle_client(ws: Any) -> None:
 
             if not session.get("authenticated"):
                 await ws.send(json.dumps({"type": "error", "error": "احراز هویت الزامی است."}))
+                continue
+
+            if mtype == "password_change":
+                uname = (msg.get("username") or "").strip()
+                user = session.get("user")
+                nonce = session.get("nonce")
+                if not user or uname != user.get("username") or session.get("pending_user") != uname:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "درخواست تغییر رمز معتبر نیست."}))
+                    continue
+                if not nonce or msg.get("nonce") != nonce:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "اعتبار درخواست تغییر رمز منقضی شده است."}))
+                    continue
+                expected = hashlib.sha256(f"{user['password_hash']}:{nonce}".encode("utf-8")).hexdigest()
+                if not secrets.compare_digest(expected, msg.get("proof", "")):
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "رمز فعلی صحیح نیست."}))
+                    continue
+                new_hash = msg.get("new_password_hash")
+                new_salt = msg.get("new_salt")
+                if not valid_password_material(new_hash, new_salt):
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "اطلاعات رمز جدید معتبر نیست."}))
+                    continue
+                user["salt"] = new_salt
+                user["password_hash"] = new_hash.lower()
+                USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                for client_ws, client_session in list(state.clients.items()):
+                    if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
+                        client_session["authenticated"] = False
+                session["nonce"] = None
+                session["pending_user"] = None
+                await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": True}))
                 continue
 
             actor = session["user"]["username"]
@@ -748,7 +794,7 @@ async def handle_client(ws: Any) -> None:
                 act = (msg.get("action") or "").upper()
                 if act == "CREATE":
                     uname = (msg.get("username") or "").strip()
-                    if uname and uname not in state.users:
+                    if uname and uname not in state.users and valid_password_material(msg.get("password_hash"), msg.get("salt")):
                         u_role = msg.get("role", "user")
                         state.users[uname] = {
                             "id": f"usr_{uuid.uuid4().hex[:8]}",
@@ -777,6 +823,15 @@ async def handle_client(ws: Any) -> None:
                                 u["can_manage_users"] = u["role"] == "admin"
                             if msg.get("is_active") is not None:
                                 u["is_active"] = bool(msg["is_active"])
+                            if msg.get("password_hash") is not None or msg.get("salt") is not None:
+                                if not valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                                    await ws.send(json.dumps({"type": "users_list", "error": "اطلاعات رمز جدید معتبر نیست."}, ensure_ascii=False))
+                                    break
+                                u["password_hash"] = msg["password_hash"].lower()
+                                u["salt"] = msg["salt"]
+                                for client_ws, client_session in list(state.clients.items()):
+                                    if client_ws is not ws and (client_session.get("user") or {}).get("id") == u.get("id"):
+                                        client_session["authenticated"] = False
                             break
                     USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 elif act == "DELETE":
