@@ -55,7 +55,7 @@ fun UsersScreen(
     users: List<UserAccount>,
     onRefreshUsers: () -> Unit,
     onCreateUser: (String, String, UserRole, String) -> Unit,
-    onUpdateUser: (String, String, UserRole, Boolean) -> Unit,
+    onUpdateUser: (String, String, UserRole, Boolean, String) -> Unit,
     onDeleteUser: (String) -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
@@ -191,8 +191,8 @@ fun UsersScreen(
         UserFormDialog(
             initial = target,
             onDismiss = { editingUser = null },
-            onConfirm = { _, dname, role, _, active ->
-                onUpdateUser(target.id, dname, role, active)
+            onConfirm = { _, dname, role, pass, active ->
+                onUpdateUser(target.id, dname, role, active, pass)
                 editingUser = null
             },
         )
@@ -233,14 +233,19 @@ private fun UserFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (initial == null) {
-                    OutlinedTextField(
-                        value = password,
-                        onValueChange = { password = it },
-                        label = { Text(strings.passwordLabel) },
-                        singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
-                        modifier = Modifier.fillMaxWidth(),
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text(if (initial == null) strings.passwordLabel else "رمز جدید (اختیاری)") },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (initial != null) {
+                    Text(
+                        text = "برای حفظ رمز فعلی، این قسمت را خالی بگذارید.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalSmartHomeColors.current.textSecondary,
                     )
                 }
                 Text(strings.roleLabel, style = MaterialTheme.typography.labelMedium)
@@ -270,7 +275,7 @@ private fun UserFormDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val valid = if (initial == null) username.isNotBlank() && password.length >= 4 else displayName.isNotBlank()
+                    val valid = if (initial == null) username.isNotBlank() && password.length >= 8 else displayName.isNotBlank() && (password.isBlank() || password.length >= 8)
                     if (valid) {
                         onConfirm(username, displayName.ifBlank { username }, role, password, isActive)
                     }
