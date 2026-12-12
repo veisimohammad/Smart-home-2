@@ -342,8 +342,12 @@ class SmartHomeWebSocketClient(
     fun deleteRelaySchedule(commandId: String, scheduleId: String): Boolean =
         sendRaw(relayScheduleDeleteAdapter.toJson(WsRelayScheduleDelete(id = commandId, schedule_id = scheduleId)))
 
-    fun sendSecurityCommand(commandId: String, action: String): Boolean {
-        return sendRaw(securityCommandAdapter.toJson(WsSecurityCommand(id = commandId, action = action)))
+    fun sendSecurityCommand(commandId: String, action: String, sensorIds: List<String>? = null): Boolean {
+        return sendRaw(
+            securityCommandAdapter.toJson(
+                WsSecurityCommand(id = commandId, action = action, sensor_ids = sensorIds)
+            )
+        )
     }
 
     fun sendUserCommand(
