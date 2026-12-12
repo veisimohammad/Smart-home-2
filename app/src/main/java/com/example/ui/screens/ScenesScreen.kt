@@ -324,12 +324,12 @@ private fun SceneEditorDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
-            (1..16).forEach { ch -> this[ch] = initial?.relayTargets?.get(ch) }
+            relays.forEach { relay -> this[relay.channel] = initial?.relayTargets?.get(relay.channel) }
         }
     }
     val delayTexts = remember {
         mutableStateMapOf<Int, String>().apply {
-            (1..16).forEach { ch -> this[ch] = initial?.commandDelaysSeconds?.get(ch)?.toString() ?: "0" }
+            relays.forEach { relay -> this[relay.channel] = initial?.commandDelaysSeconds?.get(relay.channel)?.toString() ?: "0" }
         }
     }
     var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
