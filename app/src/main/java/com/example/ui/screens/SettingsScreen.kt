@@ -12,10 +12,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Logout
-import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,14 +33,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.data.local.prefs.AppPreferencesSnapshot
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AuthSession
 import com.example.domain.model.NotificationPrefs
-import com.example.domain.model.ServerConfig
 import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.i18n.LocalAppStrings
@@ -52,7 +48,6 @@ import com.example.ui.theme.LocalSmartHomeColors
 fun SettingsScreen(
     authSession: AuthSession,
     preferences: AppPreferencesSnapshot,
-    onSaveServerConfig: (ServerConfig, Boolean) -> Unit,
     onLanguageChange: (AppLanguage) -> Unit,
     onThemeChange: (Boolean) -> Unit,
     onNotificationPrefsChange: (NotificationPrefs) -> Unit,
@@ -62,12 +57,6 @@ fun SettingsScreen(
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
 
-    var host by remember(preferences.serverConfig.host) { mutableStateOf(preferences.serverConfig.host) }
-    var port by remember(preferences.serverConfig.port) { mutableStateOf(preferences.serverConfig.port.toString()) }
-    var wsPath by remember(preferences.serverConfig.path) { mutableStateOf(preferences.serverConfig.path) }
-    var useWss by remember(preferences.serverConfig.useWss) { mutableStateOf(preferences.serverConfig.useWss) }
-    var buildingName by remember(preferences.serverConfig.buildingName) { mutableStateOf(preferences.serverConfig.buildingName) }
-    var savedBanner by remember { mutableStateOf(false) }
     var relayCountMenuExpanded by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -85,62 +74,9 @@ fun SettingsScreen(
             )
         }
 
-        // Server Configuration — only the primary administrator may edit it.
+        // Active relay count is independent from server endpoint configuration.
         if (authSession.role.key == "admin") item {
             GlassmorphicCard(accentGlow = smartColors.primaryAccent) {
-                Text(
-                    text = strings.serverConfigSection,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = smartColors.primaryAccent,
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-
-                OutlinedTextField(
-                    value = buildingName,
-                    onValueChange = { buildingName = it },
-                    label = { Text(strings.buildingNameLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { host = it },
-                    label = { Text(strings.serverIpLabel) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OutlinedTextField(
-                        value = port,
-                        onValueChange = { port = it.filter { ch -> ch.isDigit() } },
-                        label = { Text(strings.serverPortLabel) },
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        modifier = Modifier.weight(1f),
-                    )
-                    OutlinedTextField(
-                        value = wsPath,
-                        onValueChange = { wsPath = it },
-                        label = { Text(strings.wsPathLabel) },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(strings.useWssLabel, style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
-                    Switch(checked = useWss, onCheckedChange = { useWss = it })
-                }
-
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -180,36 +116,6 @@ fun SettingsScreen(
                         }
                     }
                 }
-
-                if (savedBanner) {
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = strings.settingsSaved,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = smartColors.onState,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                Physical3DActionButton(
-                    text = strings.reconnectServer,
-                    icon = Icons.Rounded.Save,
-                    accentColor = smartColors.primaryAccent,
-                    onClick = {
-                        onSaveServerConfig(
-                            ServerConfig(
-                                host = host.trim().ifEmpty { "192.168.1.100" },
-                                port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766,
-                                path = wsPath.trim().ifEmpty { "/ws" },
-                                useWss = useWss,
-                                buildingName = buildingName.trim().ifEmpty { "ساختمان هوشمند رایان و رایمون" },
-                            ),
-                            !authSession.isOfflinePreview,
-                        )
-                        savedBanner = true
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
             }
         }
 
