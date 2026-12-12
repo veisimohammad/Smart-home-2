@@ -393,7 +393,7 @@ private fun RelaySchedulesDialog(
                 Text("افزودن زمان‌بندی", style = MaterialTheme.typography.titleSmall)
                 Box {
                     OutlinedTextField(
-                        value = relays.firstOrNull { it.channel == selectedChannel }?.let { "کانال ${it.channel} ـ ${it.customName}" } ?: "انتخاب کلید",
+                        value = relays.firstOrNull { it.channel == selectedChannel }?.let { "کلید ${it.channel} ـ ${it.customName}" } ?: "انتخاب کلید",
                         onValueChange = {},
                         readOnly = true,
                         label = { Text("انتخاب کلید") },
@@ -407,7 +407,7 @@ private fun RelaySchedulesDialog(
                     ) {
                         relays.sortedBy { it.channel }.forEach { relay ->
                             DropdownMenuItem(
-                                text = { Text("کانال ${relay.channel} ـ ${relay.customName}") },
+                                text = { Text("کلید ${relay.channel} ـ ${relay.customName}") },
                                 onClick = {
                                     selectedChannel = relay.channel
                                     channelMenuExpanded = false
