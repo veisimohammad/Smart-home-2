@@ -273,8 +273,8 @@ fun RelayWallSwitchCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             // Top Bezel Header: Channel code, sync badge, edit button
             Row(
@@ -325,7 +325,7 @@ fun RelayWallSwitchCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(106.dp)
+                    .height(84.dp)
                     .minimumInteractiveComponentSize()
                     .testTag("relay_switch_${relay.channel}")
                     .semantics(mergeDescendants = true) {
@@ -515,12 +515,12 @@ fun RelayWallSwitchCard(
                             isOn -> smartColors.onState
                             else -> smartColors.offState
                         },
-                        modifier = Modifier.size(30.dp),
+                        modifier = Modifier.size(26.dp),
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = stateLabel,
-                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                         color = when {
                             relay.isPending -> smartColors.warning
                             isOn -> smartColors.onState
