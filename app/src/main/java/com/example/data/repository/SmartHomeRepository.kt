@@ -260,7 +260,7 @@ class SmartHomeRepository(
                         notifier.notifyAlert(
                             id = 2001,
                             title = if (isFa) "اتصال خانه هوشمند" else "Smart Home Connected",
-                            message = if (isFa) "ارتباط با سرور رزبری پای برقرار شد." else "Raspberry Pi server connection restored.",
+                            message = if (isFa) "ارتباط با سرور برقرار شد." else "Server connection restored.",
                         )
                     }
                     if (_authSession.value.isLoggedIn && !_authSession.value.isOfflinePreview) {
@@ -282,7 +282,7 @@ class SmartHomeRepository(
                         notifier.notifyAlert(
                             id = 2002,
                             title = if (isFa) "قطع ارتباط سرور" else "Server Disconnected",
-                            message = if (isFa) "ارتباط با سرور رزبری پای قطع شد." else "Connection to Raspberry Pi lost.",
+                            message = if (isFa) "ارتباط با سرور قطع شد." else "Server connection lost.",
                             isCritical = true,
                         )
                     }
@@ -301,10 +301,10 @@ class SmartHomeRepository(
                 "relay_schedule_ack" -> {
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
-                            "ذخیره زمان‌بندی رله ناموفق بود." else "Failed to save relay schedule."
+                            "ذخیره زمان‌بندی کلید ناموفق بود." else "Failed to save relay schedule."
                     } else if (msg.success == true) {
                         _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
-                            "زمان‌بندی رله در سرور ذخیره شد." else "Relay schedule saved on the server."
+                            "زمان‌بندی کلید در سرور ذخیره شد." else "Relay schedule saved on the server."
                     }
                 }
                 "scene_ack" -> {
@@ -412,9 +412,9 @@ class SmartHomeRepository(
             }
             if (connected != ConnectionStatus.CONNECTED) {
                 val msg = if (isFa) {
-                    "اتصال به سرور رزبری پای (${config.host}:${config.port}) برقرار نشد."
+                    "اتصال به سرور (${config.host}:${config.port}) برقرار نشد."
                 } else {
-                    "Unable to connect to Raspberry Pi (${config.host}:${config.port})."
+                    "Unable to connect to server (${config.host}:${config.port})."
                 }
                 _authSession.update { it.copy(isAuthenticating = false, errorMessage = msg) }
                 recordLocalEvent(EventType.SYSTEM_ERROR, if (isFa) "خطای اتصال ورود" else "Login Connection Failed", msg)
@@ -516,8 +516,8 @@ class SmartHomeRepository(
         if (channel !in 1..16) return
         if (_authSession.value.isOfflinePreview) {
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
-                "حالت آفلاین فقط نمایشی است؛ فرمانی به رله ارسال نشد."
-            else "Offline preview only; no relay command was sent."
+                "حالت آفلاین فقط نمایشی است؛ فرمانی به کلید ارسال نشد."
+            else "Offline preview only; no key command was sent."
             return
         }
         val current = serverRelayStates.value[channel] ?: ConfirmedRelayState()
@@ -616,7 +616,7 @@ class SmartHomeRepository(
             if (activeChannelCommandIds[channel] == commandId) {
                 restoreChannelsAfterFailure(
                     listOf(channel),
-                    if (isFa) "عدم دریافت پاسخ تایید از سرور رزبری پای." else "Server confirmation timeout."
+                    if (isFa) "عدم دریافت پاسخ تایید از سرور." else "Server confirmation timeout."
                 )
             }
         }
@@ -646,7 +646,7 @@ class SmartHomeRepository(
         scope.launch {
             recordLocalEvent(
                 type = EventType.COMMAND_FAILED,
-                title = if (isFa) "خطای اجرای فرمان رله" else "Relay Command Failed",
+                title = if (isFa) "خطای اجرای فرمان کلید" else "Relay Command Failed",
                 details = reason,
                 channel = channels.firstOrNull(),
                 actor = _authSession.value.username.ifEmpty { null },
@@ -655,7 +655,7 @@ class SmartHomeRepository(
         if (preferences.value.notificationPrefs.failedCommands) {
             notifier.notifyAlert(
                 id = 3000 + (channels.firstOrNull() ?: 0),
-                title = if (isFa) "خطای فرمان رله" else "Relay Command Error",
+                title = if (isFa) "خطای فرمان کلید" else "Relay Command Error",
                 message = reason,
             )
         }
@@ -755,7 +755,7 @@ class SmartHomeRepository(
         }
         recordLocalEvent(
             type = EventType.RELAY_CHANGE,
-            title = if (isFa) "اجرای فرمان گروهی رله‌ها" else "Master Relay Command",
+            title = if (isFa) "اجرای فرمان گروهی کلیدها" else "Master Relay Command",
             details = if (isFa) "تعداد ناموفق: $failedCount" else "Failed: $failedCount",
             actor = _authSession.value.username.ifEmpty { null },
         )
@@ -975,6 +975,17 @@ class SmartHomeRepository(
     }
 
     fun updateActiveRelayCount(count: Int) {
+        val safeCount = count.coerceIn(1, 16)
+        val hasLocalSceneReferences = scenes.value.any { scene ->
+            scene.relayTargets.keys.any { channel -> channel > safeCount }
+        }
+        val hasLocalScheduleReferences = relaySchedules.value.any { it.channel > safeCount }
+        if (hasLocalSceneReferences || hasLocalScheduleReferences) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "ابتدا کلیدهای بالاتر از تعداد انتخابی را از سناریوها و زمان‌بندی‌ها حذف یا اصلاح کنید."
+            else "First remove or edit scene and schedule references to keys above the selected count."
+            return
+        }
         if (_authSession.value.role != UserRole.ADMIN || _authSession.value.isOfflinePreview) {
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
                 "فقط مدیر سیستم می‌تواند تعداد کلیدها را تغییر دهد."
@@ -982,7 +993,7 @@ class SmartHomeRepository(
             return
         }
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED ||
-            !wsClient.updateActiveRelayCount(count.coerceIn(1, 16))
+            !wsClient.updateActiveRelayCount(safeCount)
         ) {
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
                 "برای تغییر تعداد کلیدها باید به سرور متصل باشید."
@@ -1073,9 +1084,9 @@ class SmartHomeRepository(
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             val err = if (isFa) {
-                "اجرای سناریو نیازمند اتصال به سرور رزبری پای است."
+                "اجرای سناریو نیازمند اتصال به سرور است."
             } else {
-                "Scene execution requires an active Raspberry Pi server connection."
+                "Scene execution requires an active server connection."
             }
             _sceneProgress.value = SceneExecutionProgress(
                 sceneId = scene.id,
@@ -1090,19 +1101,27 @@ class SmartHomeRepository(
             return
         }
 
+        val activeTargets = scene.relayTargets.filterKeys { it in 1..preferences.value.activeRelayCount }
+        val activeDelays = scene.commandDelaysSeconds.filterKeys { it in activeTargets.keys }
+        if (activeTargets.isEmpty()) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "این سناریو هیچ کلید فعالی برای اجرا ندارد."
+            else "This scene has no active keys to execute."
+            return
+        }
         _sceneProgress.value = SceneExecutionProgress(
             sceneId = scene.id,
             sceneName = scene.name,
             isRunning = true,
-            totalCount = scene.relayTargets.size,
+            totalCount = activeTargets.size,
             completedCount = 0,
         )
         wsClient.sendSceneExecute(
             commandId = "scene_${UUID.randomUUID()}",
             sceneId = scene.id,
             sceneName = scene.name,
-            targets = scene.relayTargets,
-            commandDelaysSeconds = scene.commandDelaysSeconds,
+            targets = activeTargets,
+            commandDelaysSeconds = activeDelays,
         )
     }
 
@@ -1277,7 +1296,7 @@ class SmartHomeRepository(
             14 -> "چراغ راهرو"
             15 -> "پارکینگ و جک برقی"
             16 -> "قفل هوشمند ورودی"
-            else -> "کانال رله $channel"
+            else -> "کلید $channel"
         }
 
         fun defaultRelayIcon(channel: Int): RelayIconType = when (channel) {
