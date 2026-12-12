@@ -93,6 +93,10 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         }
     }
 
+    fun clearEventHistory() {
+        repository.clearEventHistory()
+    }
+
     fun refreshRelaySchedules() {
         repository.refreshRelaySchedules()
     }
