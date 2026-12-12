@@ -12,7 +12,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.ServerConfig
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.map\nimport kotlinx.coroutines.flow.first
 
 private val Context.smartHomeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "smart_home_settings"
@@ -44,6 +44,7 @@ class SettingsDataStore(private val context: Context) {
         val NOTIF_SENSORS = booleanPreferencesKey("notif_sensors")
         val NOTIF_CONNECTION = booleanPreferencesKey("notif_connection")
         val NOTIF_FAILED_CMDS = booleanPreferencesKey("notif_failed_cmds")
+        val DEFAULT_SCENES_SEEDED = booleanPreferencesKey("default_scenes_seeded")
     }
 
     val preferencesFlow: Flow<AppPreferencesSnapshot> = context.smartHomeDataStore.data.map { prefs ->
