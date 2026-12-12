@@ -204,8 +204,9 @@ class SmartHomeRepository(
             }
             relayMetadataDao.upsertAll(defaults)
         }
-        if (sceneDao.count() == 0) {
-            val now = System.currentTimeMillis()
+        if (!settingsDataStore.haveDefaultScenesBeenSeeded()) {
+            if (sceneDao.count() == 0) {
+                val now = System.currentTimeMillis()
             val defaultScenes = listOf(
                 createSceneEntity("scene_home", "ورود به منزل (Home)", "home", mapOf(1 to true, 2 to true, 3 to true, 16 to true), true, now),
                 createSceneEntity("scene_away", "خروج از منزل (Away)", "away", (1..15).associateWith { false } + mapOf(16 to true), true, now - 1),
@@ -214,7 +215,10 @@ class SmartHomeRepository(
                 createSceneEntity("scene_vacation", "مسافرت (Vacation)", "vacation", (1..16).associateWith { false } + mapOf(12 to true), true, now - 4),
                 createSceneEntity("scene_all_off", "خاموشی کامل (All OFF)", "all_off", (1..16).associateWith { false }, true, now - 5),
             )
-            sceneDao.upsertAll(defaultScenes)
+                sceneDao.upsertAll(defaultScenes)
+            }
+            // Persist the one-time initialization even if the user later deletes every scene.
+            settingsDataStore.markDefaultScenesSeeded()
         }
     }
 
