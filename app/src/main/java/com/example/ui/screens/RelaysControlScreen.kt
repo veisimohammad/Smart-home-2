@@ -43,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -138,7 +137,7 @@ fun RelaysControlScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             IconButton(
                                 onClick = onNavigateHome,
-                                modifier = Modifier.minimumInteractiveComponentSize().testTag("controls_home_button"),
+                                modifier = Modifier.testTag("controls_home_button"),
                             ) {
                                 Icon(Icons.Rounded.Home, contentDescription = strings.navHome, tint = smartColors.primaryAccent)
                             }
