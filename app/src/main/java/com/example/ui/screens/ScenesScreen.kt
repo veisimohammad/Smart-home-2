@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -437,7 +439,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth().clickable {
                             val selected = parseIsoDate(startDate)
                             DatePickerDialog(
-                                context,
+                                gregorianDatePickerContext(context),
                                 { _, year, month, day ->
                                     startDate = formatIsoDate(year, month, day)
                                     if (endDate < startDate) endDate = startDate
@@ -474,7 +476,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth().clickable {
                             val selected = parseIsoDate(endDate)
                             DatePickerDialog(
-                                context,
+                                gregorianDatePickerContext(context),
                                 { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
                                 selected.get(Calendar.YEAR),
                                 selected.get(Calendar.MONTH),
@@ -548,6 +550,13 @@ private fun SceneEditorDialog(
             }
         },
     )
+}
+
+private fun gregorianDatePickerContext(context: Context): Context {
+    val configuration = Configuration(context.resources.configuration).apply {
+        setLocale(Locale.US)
+    }
+    return context.createConfigurationContext(configuration)
 }
 
 private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
