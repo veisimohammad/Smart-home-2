@@ -188,6 +188,7 @@ class SmartHomeServerState:
                     "role": "admin",
                     "salt": admin_salt,
                     "password_hash": pbkdf2_hex(admin_password, admin_salt),
+                    "password_iterations": PASSWORD_HASH_ITERATIONS,
                     "can_control_relays": True,
                     "can_execute_scenes": True,
                     "can_manage_security": True,
@@ -350,7 +351,7 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "salt": user["salt"],
                     "nonce": nonce,
-                    "iterations": PASSWORD_HASH_ITERATIONS,
+                    "iterations": int(user.get("password_iterations", 100_000)),
                 }))
                 continue
 
@@ -406,6 +407,7 @@ async def handle_client(ws: Any) -> None:
                     continue
                 user["salt"] = new_salt
                 user["password_hash"] = new_hash.lower()
+                user["password_iterations"] = PASSWORD_HASH_ITERATIONS
                 USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 for client_ws, client_session in list(state.clients.items()):
                     if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
@@ -803,6 +805,7 @@ async def handle_client(ws: Any) -> None:
                             "role": u_role,
                             "salt": msg.get("salt"),
                             "password_hash": msg.get("password_hash"),
+                            "password_iterations": PASSWORD_HASH_ITERATIONS,
                             "can_control_relays": True,
                             "can_execute_scenes": u_role != "guest",
                             "can_manage_security": u_role == "admin",
@@ -829,6 +832,7 @@ async def handle_client(ws: Any) -> None:
                                     break
                                 u["password_hash"] = msg["password_hash"].lower()
                                 u["salt"] = msg["salt"]
+                                u["password_iterations"] = PASSWORD_HASH_ITERATIONS
                                 for client_ws, client_session in list(state.clients.items()):
                                     if client_ws is not ws and (client_session.get("user") or {}).get("id") == u.get("id"):
                                         client_session["authenticated"] = False
