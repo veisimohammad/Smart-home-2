@@ -136,11 +136,9 @@ fun SmartHomeApp(
                 LoginScreen(
                     authSession = authSession,
                     connectionStatus = connectionStatus,
-                    serverConfig = preferences.serverConfig,
                     lastUsername = preferences.lastUsername,
                     onLogin = viewModel::login,
                     onEnterOfflinePreview = viewModel::enterOfflinePreview,
-                    onSaveServerConfig = { cfg -> viewModel.updateServerConfig(cfg, reconnectNow = true) },
                 )
             } else {
                 val navController = rememberNavController()
