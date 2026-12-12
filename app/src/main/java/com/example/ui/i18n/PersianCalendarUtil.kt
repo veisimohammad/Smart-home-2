@@ -79,7 +79,7 @@ object PersianCalendarUtil {
 
     fun toPersianDigits(number: Int): String = toPersianDigits(number.toString())
 
-    private fun gregorianToJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
+    fun gregorianToJalali(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
         val gdm = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
         val gy2 = if (gm > 2) gy + 1 else gy
         var days = 355666 + (365 * gy) + ((gy2 + 3) / 4) - ((gy2 + 99) / 100) + ((gy2 + 399) / 400) + gd + gdm[gm - 1]
@@ -101,5 +101,51 @@ object PersianCalendarUtil {
             jd = 1 + ((days - 186) % 30)
         }
         return Triple(jy, jm, jd)
+    }
+
+    /** Converts a Jalali (Persian) date to Gregorian. Returns Triple(year, month, day). */
+    fun jalaliToGregorian(jy: Int, jm: Int, jd: Int): Triple<Int, Int, Int> {
+        val jy2 = jy + 1595
+        var days = -355668 + (365 * jy2) + ((jy2 / 33) * 8) + (((jy2 % 33) + 3) / 4) + jd +
+            (if (jm < 7) (jm - 1) * 31 else ((jm - 7) * 30) + 186)
+        var gy = 400 * (days / 146097)
+        days %= 146097
+        if (days > 36524) {
+            days--
+            gy += 100 * (days / 36524)
+            days %= 36524
+            if (days >= 365) days++
+        }
+        gy += 4 * (days / 1461)
+        days %= 1461
+        if (days > 365) {
+            gy += (days - 1) / 365
+            days = (days - 1) % 365
+        }
+        var gd = days + 1
+        val monthLengths = intArrayOf(0, 31, if (isGregorianLeap(gy)) 29 else 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31)
+        var gm = 0
+        while (gm < 13 && gd > monthLengths[gm]) {
+            gd -= monthLengths[gm]
+            gm++
+        }
+        return Triple(gy, gm, gd)
+    }
+
+    fun isGregorianLeap(gy: Int): Boolean = (gy % 4 == 0 && gy % 100 != 0) || gy % 400 == 0
+
+    fun gregorianMonthLength(gy: Int, gm: Int): Int = when (gm) {
+        2 -> if (isGregorianLeap(gy)) 29 else 28
+        4, 6, 9, 11 -> 30
+        else -> 31
+    }
+
+    fun jalaliMonthLength(jy: Int, jm: Int): Int = when {
+        jm <= 6 -> 31
+        jm <= 11 -> 30
+        else -> {
+            val (gy, gm, gd) = jalaliToGregorian(jy, 12, 30)
+            if (gregorianToJalali(gy, gm, gd) == Triple(jy, 12, 30)) 30 else 29
+        }
     }
 }
