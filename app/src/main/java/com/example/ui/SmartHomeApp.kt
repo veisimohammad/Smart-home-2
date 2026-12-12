@@ -336,7 +336,6 @@ fun SmartHomeApp(
                                         SettingsScreen(
                                             authSession = authSession,
                                             preferences = preferences,
-                                            onSaveServerConfig = viewModel::updateServerConfig,
                                             onLanguageChange = viewModel::updateLanguage,
                                             onThemeChange = viewModel::updateDarkTheme,
                                             onNotificationPrefsChange = viewModel::updateNotificationPrefs,
