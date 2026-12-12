@@ -62,45 +62,43 @@ import com.example.ui.theme.LocalSmartHomeColors
 @Composable
 fun GlassmorphicCard(
     modifier: Modifier = Modifier,
-    cornerRadius: Dp = 20.dp,
+    cornerRadius: Dp = 24.dp,
     accentGlow: Color? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
     val shape = RoundedCornerShape(cornerRadius)
 
+    // Modern flat card: solid surface, hairline border, soft accent wash when highlighted.
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(
-                if (accentGlow != null) {
-                    Modifier.drawBehind {
-                        drawRoundRect(
-                            color = accentGlow.copy(alpha = 0.14f),
-                            topLeft = Offset(-2.dp.toPx(), 2.dp.toPx()),
-                            size = Size(size.width + 4.dp.toPx(), size.height + 4.dp.toPx()),
-                            cornerRadius = CornerRadius(cornerRadius.toPx(), cornerRadius.toPx()),
-                        )
-                    }
-                } else Modifier
-            ),
+        modifier = modifier.fillMaxWidth(),
         shape = shape,
         color = smartColors.cardGlassSurface,
         border = BorderStroke(
             width = 1.dp,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    smartColors.specularHighlight,
-                    smartColors.glassBorder.copy(alpha = 0.6f),
-                    smartColors.glassBorder.copy(alpha = 0.25f),
-                )
-            )
+            color = if (accentGlow != null) accentGlow.copy(alpha = 0.28f)
+            else smartColors.glassBorder.copy(alpha = if (smartColors.isDark) 0.7f else 1f),
         ),
-        tonalElevation = 4.dp,
-        shadowElevation = 6.dp,
+        tonalElevation = 0.dp,
+        shadowElevation = if (smartColors.isDark) 0.dp else 2.dp,
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier
+                .then(
+                    if (accentGlow != null) {
+                        Modifier.background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    accentGlow.copy(alpha = 0.16f),
+                                    Color.Transparent,
+                                ),
+                                start = Offset.Zero,
+                                end = Offset(600f, 600f),
+                            )
+                        )
+                    } else Modifier
+                )
+                .padding(18.dp),
             content = content,
         )
     }
@@ -135,13 +133,13 @@ fun Physical3DActionButton(
             .minimumInteractiveComponentSize()
             .height(52.dp)
             .scale(scale)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(18.dp))
             .background(
                 brush = Brush.verticalGradient(
                     colors = if (enabled) {
                         listOf(
-                            smartColors.raisedSwitchSurface,
-                            smartColors.switchHousing,
+                            activeAccent,
+                            activeAccent.copy(alpha = 0.82f),
                         )
                     } else {
                         listOf(
@@ -160,7 +158,7 @@ fun Physical3DActionButton(
                         activeAccent.copy(alpha = 0.25f),
                     )
                 ),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(18.dp),
             )
             .semantics { role = Role.Button }
             .pointerInput(enabled, isLoading) {
@@ -187,7 +185,7 @@ fun Physical3DActionButton(
             if (isLoading) {
                 CircularProgressIndicator(
                     modifier = Modifier.size(20.dp),
-                    color = activeAccent,
+                    color = smartColors.primaryBg,
                     strokeWidth = 2.2.dp,
                 )
                 Spacer(modifier = Modifier.width(10.dp))
@@ -195,7 +193,7 @@ fun Physical3DActionButton(
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = if (enabled) activeAccent else smartColors.textMuted,
+                    tint = if (enabled) smartColors.primaryBg else smartColors.textMuted,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -203,7 +201,7 @@ fun Physical3DActionButton(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                color = if (enabled) smartColors.textPrimary else smartColors.textMuted,
+                color = if (enabled) smartColors.primaryBg else smartColors.textMuted,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
