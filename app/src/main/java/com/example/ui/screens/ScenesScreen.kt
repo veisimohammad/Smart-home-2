@@ -478,7 +478,6 @@ private fun SceneEditorDialog(
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
                                     context,
-                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
                                         if (endDate < startDate) endDate = startDate
@@ -504,7 +503,6 @@ private fun SceneEditorDialog(
                                 val parts = startTime.split(":")
                                 TimePickerDialog(
                                     context,
-                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
                                     parts.getOrNull(0)?.toIntOrNull() ?: 8,
                                     parts.getOrNull(1)?.toIntOrNull() ?: 0,
@@ -527,7 +525,6 @@ private fun SceneEditorDialog(
                                 val selected = parseIsoDate(endDate)
                                 DatePickerDialog(
                                     context,
-                                    android.R.style.Theme_DeviceDefault_Dialog_Alert,
                                     { _, year, month, day -> endDate = formatIsoDate(year, month, day) },
                                     selected.get(Calendar.YEAR),
                                     selected.get(Calendar.MONTH),
