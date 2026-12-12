@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.content.Context
+import android.content.res.Configuration
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -81,6 +83,8 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
+
+private val protectedBuiltInSceneIds = setOf("scene_home", "scene_away", "scene_sleep", "scene_party", "scene_vacation", "scene_all_off")
 
 @Composable
 fun ScenesScreen(
@@ -262,7 +266,7 @@ fun ScenesScreen(
                                     tint = smartColors.textSecondary,
                                 )
                             }
-                            if (!scene.isBuiltIn && authSession.role.key == "admin") {
+                            if (authSession.role.key == "admin" && scene.id !in protectedBuiltInSceneIds) {
                                 IconButton(
                                     onClick = { scenePendingDeletion = scene },
                                     modifier = Modifier.minimumInteractiveComponentSize(),
@@ -343,6 +347,7 @@ private fun SceneEditorDialog(
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val languageCode = if (strings.isRtl) "fa" else "en"
+    val pickerContext = remember(context, languageCode) { localizedPickerContext(context, languageCode) }
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
@@ -477,7 +482,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val selected = parseIsoDate(startDate)
                                 DatePickerDialog(
-                                    context,
+                                    pickerContext,
                                     { _, year, month, day ->
                                         startDate = formatIsoDate(year, month, day)
                                         if (endDate < startDate) endDate = startDate
@@ -502,7 +507,7 @@ private fun SceneEditorDialog(
                             IconButton(onClick = {
                                 val parts = startTime.split(":")
                                 TimePickerDialog(
-                                    context,
+                                    pickerContext,
                                     { _, hour, minute -> startTime = "%02d:%02d".format(Locale.US, hour, minute) },
                                     parts.getOrNull(0)?.toIntOrNull() ?: 8,
                                     parts.getOrNull(1)?.toIntOrNull() ?: 0,
@@ -605,6 +610,15 @@ private fun SceneEditorDialog(
             }
         },
     )
+}
+
+private fun localizedPickerContext(context: Context, languageCode: String): Context {
+    val locale = if (languageCode == "fa") Locale("fa", "IR") else Locale.US
+    val configuration = Configuration(context.resources.configuration).apply {
+        setLocale(locale)
+        setLayoutDirection(locale)
+    }
+    return context.createConfigurationContext(configuration)
 }
 
 private fun todayIsoDate(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
