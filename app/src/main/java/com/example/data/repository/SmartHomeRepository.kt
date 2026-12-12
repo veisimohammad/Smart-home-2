@@ -811,6 +811,8 @@ class SmartHomeRepository(
                 isSynced = true,
                 activeAlerts = msg.active_alerts?.map { it.toDomain() } ?: emptyList(),
                 alertHistory = msg.alert_history?.map { it.toDomain() } ?: emptyList(),
+                armHomeSensorIds = msg.arm_home_sensor_ids.orEmpty(),
+                armAwaySensorIds = msg.arm_away_sensor_ids.orEmpty(),
                 lastUpdatedBy = msg.updated_by,
                 lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
             )
@@ -879,6 +881,8 @@ class SmartHomeRepository(
             isSynced = true,
             activeAlerts = alerts,
             alertHistory = history,
+            armHomeSensorIds = msg.arm_home_sensor_ids ?: _securityStatus.value.armHomeSensorIds,
+            armAwaySensorIds = msg.arm_away_sensor_ids ?: _securityStatus.value.armAwaySensorIds,
             lastUpdatedBy = msg.updated_by,
             lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
         )
@@ -1106,7 +1110,7 @@ class SmartHomeRepository(
         _sceneProgress.value = null
     }
 
-    fun sendSecurityAction(action: String) {
+    fun sendSecurityAction(action: String, sensorIds: List<String>? = null) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             _operationBannerMessage.value = if (isFa) {
@@ -1116,7 +1120,7 @@ class SmartHomeRepository(
             }
             return
         }
-        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action)
+        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action, sensorIds)
     }
 
     fun refreshUsers() {
