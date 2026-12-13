@@ -18,10 +18,15 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -46,10 +51,12 @@ fun SecurityScreen(
     securityStatus: SecurityStatus,
     sensors: List<SensorDevice>,
     languageCode: String,
-    onSecurityAction: (String) -> Unit,
+    onSecurityAction: (String, List<String>?) -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
+    var selectedHomeSensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
+    var selectedAwaySensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
 
     val isAdmin = authSession.role == UserRole.ADMIN || authSession.canManageSecurity
     val modeLabel = when {
@@ -136,8 +143,8 @@ fun SecurityScreen(
                         text = strings.armHome,
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.onState,
-                        enabled = isAdmin,
-                        onClick = { onSecurityAction("ARM_HOME") },
+                        enabled = isAdmin && selectedHomeSensorIds.isNotEmpty(),
+                        onClick = { onSecurityAction("ARM_HOME", selectedHomeSensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_home"),
@@ -146,8 +153,8 @@ fun SecurityScreen(
                         text = strings.armAway,
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.primaryAccent,
-                        enabled = isAdmin,
-                        onClick = { onSecurityAction("ARM_AWAY") },
+                        enabled = isAdmin && selectedAwaySensorIds.isNotEmpty(),
+                        onClick = { onSecurityAction("ARM_AWAY", selectedAwaySensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_away"),
@@ -165,7 +172,7 @@ fun SecurityScreen(
                         icon = Icons.Rounded.LockOpen,
                         accentColor = smartColors.warning,
                         enabled = isAdmin,
-                        onClick = { onSecurityAction("DISARM") },
+                        onClick = { onSecurityAction("DISARM", null) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_disarm"),
@@ -175,7 +182,7 @@ fun SecurityScreen(
                         icon = Icons.Rounded.CheckCircle,
                         accentColor = smartColors.error,
                         enabled = isAdmin,
-                        onClick = { onSecurityAction("ACK_ALARM") },
+                        onClick = { onSecurityAction("ACK_ALARM", null) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_ack_alarm"),
@@ -212,6 +219,62 @@ fun SecurityScreen(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (alertSensors > 0) smartColors.error else smartColors.textSecondary,
+                )
+            }
+        }
+
+        item {
+            GlassmorphicCard {
+                Text(
+                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت حضور در منزل" else "Sensors for Home mode",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                )
+                sensors.forEach { sensor ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = sensor.id in selectedHomeSensorIds,
+                            onCheckedChange = { checked ->
+                                selectedHomeSensorIds = if (checked) selectedHomeSensorIds + sensor.id
+                                else selectedHomeSensorIds - sensor.id
+                            },
+                        )
+                        Column {
+                            Text(sensor.name, color = smartColors.textPrimary)
+                            Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                        }
+                    }
+                }
+                Text(
+                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت خروج از منزل" else "Sensors for Away mode",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                )
+                sensors.forEach { sensor ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = sensor.id in selectedAwaySensorIds,
+                            onCheckedChange = { checked ->
+                                selectedAwaySensorIds = if (checked) selectedAwaySensorIds + sensor.id
+                                else selectedAwaySensorIds - sensor.id
+                            },
+                        )
+                        Column {
+                            Text(sensor.name, color = smartColors.textPrimary)
+                            Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                        }
+                    }
+                }
+                Text(
+                    text = if (languageCode == "fa") "برای هر حالت دست‌کم یک حسگر انتخاب کنید." else "Select at least one sensor for each mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = smartColors.textMuted,
                 )
             }
         }

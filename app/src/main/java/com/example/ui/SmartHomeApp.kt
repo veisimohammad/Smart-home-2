@@ -328,7 +328,7 @@ fun SmartHomeApp(
                                             securityStatus = securityStatus,
                                             sensors = sensors,
                                             languageCode = preferences.language.code,
-                                            onSecurityAction = viewModel::sendSecurityAction,
+                                            onSecurityAction = { action, sensorIds -> viewModel.sendSecurityAction(action, sensorIds) },
                                         )
                                     }
                                     composable(Routes.SETTINGS) {

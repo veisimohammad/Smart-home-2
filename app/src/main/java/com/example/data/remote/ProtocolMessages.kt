@@ -84,6 +84,31 @@ data class WsSecurityCommand(
     val type: String = "security_command",
     val id: String,
     val action: String, // ARM_HOME, ARM_AWAY, DISARM, ACK_ALARM
+    val sensor_ids: List<String>? = null,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsPasswordChange(
+    val type: String = "password_change",
+    val id: String,
+    val username: String,
+    val proof: String,
+    val nonce: String,
+    val new_password_hash: String,
+    val new_salt: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsRelayConfigUpdate(
+    val type: String = "relay_config_update",
+    val id: String,
+    val active_relay_count: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsLogsClear(
+    val type: String = "logs_clear",
+    val id: String,
 )
 
 @JsonClass(generateAdapter = true)
@@ -232,6 +257,7 @@ data class WsIncomingEnvelope(
     val state: String? = null,
     val updated_at: Long? = null,
     val relays: List<WsRelayDto>? = null,
+    val active_relay_count: Int? = null,
     val schedules: List<WsRelayScheduleDto>? = null,
     val results: List<WsBatchChannelResult>? = null,
     // Scene
@@ -245,6 +271,8 @@ data class WsIncomingEnvelope(
     val security_mode: String? = null,
     val active_alerts: List<WsAlertDto>? = null,
     val alert_history: List<WsAlertDto>? = null,
+    val arm_home_sensor_ids: List<String>? = null,
+    val arm_away_sensor_ids: List<String>? = null,
     val updated_by: String? = null,
     // Sensors & Power
     val sensors: List<WsSensorDto>? = null,

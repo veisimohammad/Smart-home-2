@@ -147,6 +147,8 @@ data class SecurityStatus(
     val isSynced: Boolean = false,
     val activeAlerts: List<SecurityAlert> = emptyList(),
     val alertHistory: List<SecurityAlert> = emptyList(),
+    val armHomeSensorIds: List<String> = emptyList(),
+    val armAwaySensorIds: List<String> = emptyList(),
     val lastUpdatedBy: String? = null,
     val lastUpdatedAt: Long? = null,
 )

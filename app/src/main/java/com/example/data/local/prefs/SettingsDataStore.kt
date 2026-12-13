@@ -13,6 +13,7 @@ import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.ServerConfig
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
 
 private val Context.smartHomeDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "smart_home_settings"
@@ -24,6 +25,7 @@ data class AppPreferencesSnapshot(
     val darkTheme: Boolean = true,
     val lastUsername: String = "",
     val notificationPrefs: NotificationPrefs = NotificationPrefs(),
+    val activeRelayCount: Int = 16,
 )
 
 class SettingsDataStore(private val context: Context) {
@@ -42,6 +44,8 @@ class SettingsDataStore(private val context: Context) {
         val NOTIF_SENSORS = booleanPreferencesKey("notif_sensors")
         val NOTIF_CONNECTION = booleanPreferencesKey("notif_connection")
         val NOTIF_FAILED_CMDS = booleanPreferencesKey("notif_failed_cmds")
+        val ACTIVE_RELAY_COUNT = intPreferencesKey("active_relay_count")
+        val DEFAULT_SCENES_SEEDED = booleanPreferencesKey("default_scenes_seeded")
     }
 
     val preferencesFlow: Flow<AppPreferencesSnapshot> = context.smartHomeDataStore.data.map { prefs ->
@@ -56,6 +60,7 @@ class SettingsDataStore(private val context: Context) {
             language = AppLanguage.fromCode(prefs[Keys.LANGUAGE] ?: "fa"),
             darkTheme = prefs[Keys.DARK_THEME] ?: true,
             lastUsername = prefs[Keys.LAST_USERNAME] ?: "",
+            activeRelayCount = (prefs[Keys.ACTIVE_RELAY_COUNT] ?: 16).coerceIn(1, 16),
             notificationPrefs = NotificationPrefs(
                 relayChanges = prefs[Keys.NOTIF_RELAYS] ?: true,
                 securityEvents = prefs[Keys.NOTIF_SECURITY] ?: true,
@@ -64,6 +69,17 @@ class SettingsDataStore(private val context: Context) {
                 failedCommands = prefs[Keys.NOTIF_FAILED_CMDS] ?: true,
             ),
         )
+    }
+
+    suspend fun haveDefaultScenesBeenSeeded(): Boolean =
+        context.smartHomeDataStore.data.first()[Keys.DEFAULT_SCENES_SEEDED] ?: false
+
+    suspend fun markDefaultScenesSeeded() {
+        context.smartHomeDataStore.edit { it[Keys.DEFAULT_SCENES_SEEDED] = true }
+    }
+
+    suspend fun updateActiveRelayCount(count: Int) {
+        context.smartHomeDataStore.edit { it[Keys.ACTIVE_RELAY_COUNT] = count.coerceIn(1, 16) }
     }
 
     suspend fun updateServerConfig(config: ServerConfig) {

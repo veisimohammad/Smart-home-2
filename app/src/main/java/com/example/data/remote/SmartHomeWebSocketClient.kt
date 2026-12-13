@@ -52,6 +52,9 @@ class SmartHomeWebSocketClient(
     private val relayScheduleDeleteAdapter = moshi.adapter(WsRelayScheduleDelete::class.java)
     private val relayScheduleListAdapter = moshi.adapter(WsRelayScheduleList::class.java)
     private val securityCommandAdapter = moshi.adapter(WsSecurityCommand::class.java)
+    private val passwordChangeAdapter = moshi.adapter(WsPasswordChange::class.java)
+    private val relayConfigUpdateAdapter = moshi.adapter(WsRelayConfigUpdate::class.java)
+    private val logsClearAdapter = moshi.adapter(WsLogsClear::class.java)
     private val userCommandAdapter = moshi.adapter(WsUserCommand::class.java)
 
     private val _connectionStatus = MutableStateFlow(ConnectionStatus.DISCONNECTED)
@@ -333,9 +336,43 @@ class SmartHomeWebSocketClient(
     fun deleteRelaySchedule(commandId: String, scheduleId: String): Boolean =
         sendRaw(relayScheduleDeleteAdapter.toJson(WsRelayScheduleDelete(id = commandId, schedule_id = scheduleId)))
 
-    fun sendSecurityCommand(commandId: String, action: String): Boolean {
-        return sendRaw(securityCommandAdapter.toJson(WsSecurityCommand(id = commandId, action = action)))
+    fun sendSecurityCommand(commandId: String, action: String, sensorIds: List<String>? = null): Boolean {
+        return sendRaw(
+            securityCommandAdapter.toJson(
+                WsSecurityCommand(id = commandId, action = action, sensor_ids = sensorIds)
+            )
+        )
     }
+
+    fun sendPasswordChange(
+        commandId: String,
+        username: String,
+        proof: String,
+        nonce: String,
+        newPasswordHash: String,
+        newSalt: String,
+    ): Boolean = sendRaw(
+        passwordChangeAdapter.toJson(
+            WsPasswordChange(
+                id = commandId,
+                username = username,
+                proof = proof,
+                nonce = nonce,
+                new_password_hash = newPasswordHash,
+                new_salt = newSalt,
+            )
+        )
+    )
+
+    fun updateActiveRelayCount(count: Int): Boolean = sendRaw(
+        relayConfigUpdateAdapter.toJson(
+            WsRelayConfigUpdate(id = UUID.randomUUID().toString(), active_relay_count = count.coerceIn(1, 16))
+        )
+    )
+
+    fun clearEventLogs(): Boolean = sendRaw(
+        logsClearAdapter.toJson(WsLogsClear(id = UUID.randomUUID().toString()))
+    )
 
     fun sendUserCommand(
         commandId: String,
