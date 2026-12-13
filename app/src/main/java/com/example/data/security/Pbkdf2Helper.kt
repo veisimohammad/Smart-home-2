@@ -8,6 +8,7 @@ import javax.crypto.spec.PBEKeySpec
 object Pbkdf2Helper {
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"
     const val DEFAULT_ITERATIONS = 600_000
+    const val LEGACY_ITERATIONS = 100_000
     private const val KEY_LENGTH_BITS = 256
 
     fun deriveHashHex(
