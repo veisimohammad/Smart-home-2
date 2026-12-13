@@ -444,6 +444,13 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "relays": list(state.relays.values()),
                     "active_relay_count": state.active_relay_count,
+                    "scene_schedules": [
+                        {
+                            "scene_id": str(scene.get("scene_id") or scene.get("id") or ""),
+                            "enabled": bool((scene.get("schedule") or {}).get("enabled", False)),
+                        }
+                        for scene in state.scenes.values()
+                    ],
                     "sensors": state.sensors,
                     "security_mode": state.security["mode"],
                     "active_alerts": state.security["active_alerts"],
