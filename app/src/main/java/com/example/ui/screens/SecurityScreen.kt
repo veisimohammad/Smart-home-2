@@ -55,18 +55,10 @@ fun SecurityScreen(
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
+    var selectedHomeSensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
+    var selectedAwaySensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
 
     val isAdmin = authSession.role == UserRole.ADMIN || authSession.canManageSecurity
-    val defaultSecuritySensors = sensors
-        .filter { it.category.key in setOf("door", "window", "water_leak", "smoke", "fire") }
-        .map { it.id }
-        .toSet()
-    var homeSensorIds by remember(sensors, securityStatus.armHomeSensorIds) {
-        mutableStateOf(securityStatus.armHomeSensorIds.toSet().ifEmpty { defaultSecuritySensors })
-    }
-    var awaySensorIds by remember(sensors, securityStatus.armAwaySensorIds) {
-        mutableStateOf(securityStatus.armAwaySensorIds.toSet().ifEmpty { defaultSecuritySensors })
-    }
     val modeLabel = when {
         !securityStatus.isSynced -> strings.stateUnknown
         securityStatus.mode == SecurityArmMode.ARMED_HOME -> strings.modeArmedHome
@@ -150,9 +142,9 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.armHome,
                         icon = Icons.Rounded.Lock,
-                        accentColor = smartColors.primaryAccent,
-                        enabled = isAdmin,
-                        onClick = { onSecurityAction("ARM_HOME", homeSensorIds.toList()) },
+                        accentColor = smartColors.onState,
+                        enabled = isAdmin && selectedHomeSensorIds.isNotEmpty(),
+                        onClick = { onSecurityAction("ARM_HOME", selectedHomeSensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_home"),
@@ -161,8 +153,8 @@ fun SecurityScreen(
                         text = strings.armAway,
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.primaryAccent,
-                        enabled = isAdmin,
-                        onClick = { onSecurityAction("ARM_AWAY", awaySensorIds.toList()) },
+                        enabled = isAdmin && selectedAwaySensorIds.isNotEmpty(),
+                        onClick = { onSecurityAction("ARM_AWAY", selectedAwaySensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_away"),
@@ -178,7 +170,7 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.disarmSystem,
                         icon = Icons.Rounded.LockOpen,
-                        accentColor = smartColors.primaryAccent,
+                        accentColor = smartColors.warning,
                         enabled = isAdmin,
                         onClick = { onSecurityAction("DISARM", null) },
                         modifier = Modifier
@@ -188,7 +180,7 @@ fun SecurityScreen(
                     Physical3DActionButton(
                         text = strings.acknowledgeAlarm,
                         icon = Icons.Rounded.CheckCircle,
-                        accentColor = smartColors.primaryAccent,
+                        accentColor = smartColors.error,
                         enabled = isAdmin,
                         onClick = { onSecurityAction("ACK_ALARM", null) },
                         modifier = Modifier
@@ -203,56 +195,6 @@ fun SecurityScreen(
                         text = strings.adminRequiredNotice,
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.warning,
-                    )
-                }
-            }
-        }
-
-        if (isAdmin) {
-            item {
-                GlassmorphicCard {
-                    Text("حسگرهای فعال در حالت حضور در منزل", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = smartColors.textPrimary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    if (sensors.isEmpty()) {
-                        Text(strings.noSensorsMessage, color = smartColors.textSecondary, style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        sensors.forEach { sensor ->
-                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                                Checkbox(
-                                    checked = sensor.id in homeSensorIds,
-                                    onCheckedChange = { checked ->
-                                        homeSensorIds = if (checked) homeSensorIds + sensor.id else homeSensorIds - sensor.id
-                                    },
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(sensor.name, color = smartColors.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                                    if (!sensor.isOnline) Text(strings.sensorOfflineWarning, color = smartColors.textMuted, style = MaterialTheme.typography.labelSmall)
-                                }
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text("حسگرهای فعال در حالت خروج از منزل", style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold), color = smartColors.textPrimary)
-                    Spacer(modifier = Modifier.height(6.dp))
-                    sensors.forEach { sensor ->
-                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                            Checkbox(
-                                checked = sensor.id in awaySensorIds,
-                                onCheckedChange = { checked ->
-                                    awaySensorIds = if (checked) awaySensorIds + sensor.id else awaySensorIds - sensor.id
-                                },
-                            )
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(sensor.name, color = smartColors.textPrimary, style = MaterialTheme.typography.bodyMedium)
-                                if (!sensor.isOnline) Text(strings.sensorOfflineWarning, color = smartColors.textMuted, style = MaterialTheme.typography.labelSmall)
-                            }
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "انتخاب‌ها هنگام فشردن دکمه مسلح‌سازی روی سرور ذخیره می‌شوند. تا زمان راه‌اندازی درایور فیزیکی سنسورها، این تنظیم به‌تنهایی تشخیص واقعی هشدار را فعال نمی‌کند.",
-                        color = smartColors.warning,
-                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -277,6 +219,62 @@ fun SecurityScreen(
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (alertSensors > 0) smartColors.error else smartColors.textSecondary,
+                )
+            }
+        }
+
+        item {
+            GlassmorphicCard {
+                Text(
+                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت حضور در منزل" else "Sensors for Home mode",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                )
+                sensors.forEach { sensor ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = sensor.id in selectedHomeSensorIds,
+                            onCheckedChange = { checked ->
+                                selectedHomeSensorIds = if (checked) selectedHomeSensorIds + sensor.id
+                                else selectedHomeSensorIds - sensor.id
+                            },
+                        )
+                        Column {
+                            Text(sensor.name, color = smartColors.textPrimary)
+                            Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                        }
+                    }
+                }
+                Text(
+                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت خروج از منزل" else "Sensors for Away mode",
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                )
+                sensors.forEach { sensor ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Checkbox(
+                            checked = sensor.id in selectedAwaySensorIds,
+                            onCheckedChange = { checked ->
+                                selectedAwaySensorIds = if (checked) selectedAwaySensorIds + sensor.id
+                                else selectedAwaySensorIds - sensor.id
+                            },
+                        )
+                        Column {
+                            Text(sensor.name, color = smartColors.textPrimary)
+                            Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                        }
+                    }
+                }
+                Text(
+                    text = if (languageCode == "fa") "برای هر حالت دست‌کم یک حسگر انتخاب کنید." else "Select at least one sensor for each mode.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = smartColors.textMuted,
                 )
             }
         }
