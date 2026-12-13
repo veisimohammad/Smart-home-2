@@ -209,8 +209,11 @@ fun ScenesScreen(
                     "all_off" -> Icons.Rounded.PowerOff
                     else -> Icons.Rounded.AutoAwesome
                 }
-                val onCount = scene.relayTargets.values.count { it }
-                val offCount = scene.relayTargets.values.count { !it }
+                val activeChannels = relays.mapTo(mutableSetOf()) { it.channel }
+                val activeTargets = scene.relayTargets.filterKeys { it in activeChannels }
+                val onCount = activeTargets.values.count { it }
+                val offCount = activeTargets.values.count { !it }
+                val inactiveCount = scene.relayTargets.keys.count { it !in activeChannels }
 
                 GlassmorphicCard(
                     accentGlow = smartColors.primaryAccent,
@@ -243,6 +246,13 @@ fun ScenesScreen(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = smartColors.textSecondary,
                                 )
+                                if (inactiveCount > 0) {
+                                    Text(
+                                        text = "$inactiveCount فرمان مربوط به کانال غیرفعال ذخیره شده است.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = smartColors.warning,
+                                    )
+                                }
                                 scene.schedule?.takeIf { it.enabled }?.let { schedule ->
                                     Text(
                                         text = "زمان‌بندی: ${schedule.startDate} ساعت ${schedule.startTime}",
