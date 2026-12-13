@@ -181,6 +181,7 @@ class SmartHomeRepository(
 
     private val pendingCommandTimeouts = ConcurrentHashMap<String, Job>()
     private val pendingSceneDeleteCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
+    private val pendingSceneUpsertCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
@@ -323,6 +324,7 @@ class SmartHomeRepository(
                 }
                 "scene_ack" -> {
                     msg.id?.let { pendingSceneDeleteCommands.remove(it) }?.complete(msg)
+                    msg.id?.let { pendingSceneUpsertCommands.remove(it) }?.complete(msg)
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
                             "ذخیره یا حذف سناریو ناموفق بود." else "Failed to save or delete scene."
@@ -1086,8 +1088,11 @@ class SmartHomeRepository(
             commandDelaysSeconds = scene.commandDelaysSeconds,
             schedule = scene.schedule,
         )
+        val commandId = UUID.randomUUID().toString()
+        val acknowledgement = CompletableDeferred<WsIncomingEnvelope>()
+        pendingSceneUpsertCommands[commandId] = acknowledgement
         val sentToServer = wsClient.sendSceneUpsert(
-            commandId = UUID.randomUUID().toString(),
+            commandId = commandId,
             sceneId = entity.id,
             name = entity.name,
             iconKey = entity.iconKey,
@@ -1095,13 +1100,19 @@ class SmartHomeRepository(
             commandDelaysSeconds = scene.commandDelaysSeconds,
             schedule = scene.schedule,
         )
-        // A schedule configuration (including enabled=false) must reach the Pi.
-        // Never persist a local "disabled" state when the server could not receive it,
-        // because its independent scheduler might otherwise keep executing the old schedule.
-        if (scene.schedule != null && !sentToServer) {
+        if (!sentToServer) {
+            pendingSceneUpsertCommands.remove(commandId)
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
-                "اتصال به سرور برقرار نیست؛ تغییر زمان‌بندی سناریو ذخیره نشد."
-            else "The server is disconnected; the scene schedule was not changed."
+                "اتصال به سرور برقرار نیست؛ سناریو و زمان‌بندی آن ذخیره نشد."
+            else "The server is disconnected; the scene and its schedule were not saved."
+            return
+        }
+        val ack = withTimeoutOrNull(8_000L) { acknowledgement.await() }
+        pendingSceneUpsertCommands.remove(commandId)
+        if (ack?.success != true) {
+            _operationBannerMessage.value = ack?.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                "تأیید ذخیره سناریو از سرور دریافت نشد؛ تغییرات محلی ثبت نشد."
+            else "The server did not confirm the scene update; local changes were not saved."
             return
         }
         sceneDao.upsert(entity)
