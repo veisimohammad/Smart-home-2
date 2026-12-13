@@ -814,7 +814,10 @@ async def handle_client(ws: Any) -> None:
                 act = (msg.get("action") or "").upper()
                 if act == "CREATE":
                     uname = (msg.get("username") or "").strip()
-                    if uname and uname not in state.users and valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                    if not valid_password_material(msg.get("password_hash"), msg.get("salt")) or msg.get("role", "user") not in ("admin", "user", "guest"):
+                        await ws.send(json.dumps({"type": "users_list", "error": "اطلاعات کاربر یا رمز عبور معتبر نیست."}, ensure_ascii=False))
+                        continue
+                    if uname and uname not in state.users:
                         u_role = msg.get("role", "user")
                         state.users[uname] = {
                             "id": f"usr_{uuid.uuid4().hex[:8]}",
@@ -834,6 +837,18 @@ async def handle_client(ws: Any) -> None:
                         USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 elif act == "UPDATE":
                     uid = msg.get("user_id")
+                    wants_password = msg.get("password_hash") is not None or msg.get("salt") is not None
+                    if wants_password:
+                        target = next((x for x in state.users.values() if x["id"] == uid), None)
+                        if target is not None and target is session["user"]:
+                            pw_error = "برای تغییر رمز خودتان از تنظیمات و با وارد کردن رمز فعلی استفاده کنید."
+                        elif not valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                            pw_error = "اطلاعات رمز جدید معتبر نیست."
+                        else:
+                            pw_error = None
+                        if pw_error:
+                            await ws.send(json.dumps({"type": "users_list", "error": pw_error}, ensure_ascii=False))
+                            continue
                     for u in state.users.values():
                         if u["id"] == uid:
                             if msg.get("display_name"):
@@ -844,10 +859,7 @@ async def handle_client(ws: Any) -> None:
                                 u["can_manage_users"] = u["role"] == "admin"
                             if msg.get("is_active") is not None:
                                 u["is_active"] = bool(msg["is_active"])
-                            if msg.get("password_hash") is not None or msg.get("salt") is not None:
-                                if not valid_password_material(msg.get("password_hash"), msg.get("salt")):
-                                    await ws.send(json.dumps({"type": "users_list", "error": "اطلاعات رمز جدید معتبر نیست."}, ensure_ascii=False))
-                                    break
+                            if wants_password:
                                 u["password_hash"] = msg["password_hash"].lower()
                                 u["salt"] = msg["salt"]
                                 u["password_iterations"] = PASSWORD_HASH_ITERATIONS
