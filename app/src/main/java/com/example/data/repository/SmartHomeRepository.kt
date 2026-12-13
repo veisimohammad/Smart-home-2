@@ -312,7 +312,14 @@ class SmartHomeRepository(
                         msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN) "تغییر رمز عبور انجام نشد." else "Password change failed."
                     }
                 }
-                "status_response" -> applyFullStatus(msg)
+                "status_response" -> {
+                    applyFullStatus(msg)
+                    msg.scene_schedules.orEmpty().forEach { scheduleState ->
+                        scope.launch {
+                            applySceneScheduleEnabled(scheduleState.scene_id, scheduleState.enabled)
+                        }
+                    }
+                }
                 "relay_schedule_ack" -> {
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
@@ -333,22 +340,7 @@ class SmartHomeRepository(
                 "scene_schedule_disabled" -> {
                     val sceneId = msg.scene_id
                     if (!sceneId.isNullOrBlank()) {
-                        scope.launch {
-                            val entity = sceneDao.getById(sceneId) ?: return@launch
-                            val currentSchedule = runCatching {
-                                sceneScheduleAdapter.fromJson(entity.scheduleJson)
-                            }.getOrNull() ?: SceneScheduleConfig()
-                            if (currentSchedule.enabled) {
-                                sceneDao.upsert(
-                                    entity.copy(
-                                        scheduleJson = sceneScheduleAdapter.toJson(
-                                            currentSchedule.copy(enabled = false)
-                                        ),
-                                        updatedAt = System.currentTimeMillis(),
-                                    )
-                                )
-                            }
-                        }
+                        scope.launch { applySceneScheduleEnabled(sceneId, false) }
                     }
                     _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
                         "زمان‌بندی سناریو به پایان رسید و به‌صورت خودکار غیرفعال شد."
@@ -424,6 +416,21 @@ class SmartHomeRepository(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun applySceneScheduleEnabled(sceneId: String, enabled: Boolean) {
+        val entity = sceneDao.getById(sceneId) ?: return
+        val currentSchedule = runCatching {
+            sceneScheduleAdapter.fromJson(entity.scheduleJson)
+        }.getOrNull() ?: SceneScheduleConfig()
+        if (currentSchedule.enabled != enabled) {
+            sceneDao.upsert(
+                entity.copy(
+                    scheduleJson = sceneScheduleAdapter.toJson(currentSchedule.copy(enabled = enabled)),
+                    updatedAt = System.currentTimeMillis(),
+                )
+            )
         }
     }
 
