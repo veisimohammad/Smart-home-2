@@ -255,7 +255,7 @@ fun ScenesScreen(
                                 }
                                 scene.schedule?.takeIf { it.enabled }?.let { schedule ->
                                     Text(
-                                        text = "زمان‌بندی: ${schedule.startDate} ساعت ${schedule.startTime}",
+                                        text = "زمان‌بندی: ${schedule.startDate}، ${schedule.startTime} تا ${schedule.endTime} (پایان ${schedule.endDate})",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = smartColors.primaryAccent,
                                     )
@@ -374,10 +374,12 @@ private fun SceneEditorDialog(
     var showStartPicker by remember { mutableStateOf(false) }
     var showEndPicker by remember { mutableStateOf(false) }
     var showTimePicker by remember { mutableStateOf(false) }
+    var showEndTimePicker by remember { mutableStateOf(false) }
     var startDate by remember(initial?.schedule?.startDate) {
         mutableStateOf(initial?.schedule?.startDate?.takeIf(::isIsoDate) ?: todayIsoDate())
     }
     var startTime by remember { mutableStateOf(initial?.schedule?.startTime?.takeIf { it.matches(Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")) } ?: "08:00") }
+    var endTime by remember { mutableStateOf(initial?.schedule?.endTime?.takeIf { it.matches(Regex("^([01]?\\d|2[0-3]):[0-5]\\d$")) } ?: "23:59") }
     var endDate by remember(initial?.schedule?.endDate, startDate) {
         mutableStateOf(initial?.schedule?.endDate?.takeIf(::isIsoDate)?.takeIf { it >= startDate } ?: startDate)
     }
@@ -564,6 +566,19 @@ private fun SceneEditorDialog(
                         },
                     )
                     OutlinedTextField(
+                        value = endTime,
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text(if (strings.isRtl) "ساعت پایان" else "End time") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = { showEndTimePicker = true }) {
+                                Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت پایان")
+                            }
+                        },
+                    )
+                    OutlinedTextField(
                         value = PersianCalendarUtil.formatScheduleDate(endDate, languageCode),
                         onValueChange = {},
                         readOnly = true,
@@ -589,7 +604,7 @@ private fun SceneEditorDialog(
                         }
                     }
                     Text(
-                        "زمان‌بندی و اجرای فرمان‌ها روی سرور انجام می‌شود؛ گوشی لازم نیست روشن بماند.",
+                        "سناریو فقط در ساعت شروع اجرا می‌شود؛ ساعت پایان فقط آخرین زمان مجاز بازه است و در آن هیچ فرمان خاموش/روشن‌کردنی اجرا نمی‌شود.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.textSecondary,
                     )
@@ -611,6 +626,8 @@ private fun SceneEditorDialog(
                             isIsoDate(startDate) &&
                                 isIsoDate(endDate) &&
                                 timePattern.matches(startTime) &&
+                                timePattern.matches(endTime) &&
+                                endTime > startTime &&
                                 endDate >= startDate &&
                                 scheduleDays.isNotEmpty()
                             )
@@ -627,6 +644,7 @@ private fun SceneEditorDialog(
                                         enabled = true,
                                         startDate = startDate,
                                         startTime = startTime,
+                                        endTime = endTime,
                                         endDate = endDate,
                                         days = scheduleDays.sorted(),
                                         timezoneId = java.util.TimeZone.getDefault().id,
@@ -647,6 +665,17 @@ private fun SceneEditorDialog(
         },
     )
 
+    if (showEndTimePicker) {
+        ScheduleTimePickerDialog(
+            initialTime = endTime,
+            languageCode = languageCode,
+            onDismiss = { showEndTimePicker = false },
+            onConfirm = { time ->
+                endTime = time
+                showEndTimePicker = false
+            },
+        )
+    }
     if (showTimePicker) {
         ScheduleTimePickerDialog(
             initialTime = startTime,
