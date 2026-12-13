@@ -1086,8 +1086,7 @@ class SmartHomeRepository(
             commandDelaysSeconds = scene.commandDelaysSeconds,
             schedule = scene.schedule,
         )
-        sceneDao.upsert(entity)
-        wsClient.sendSceneUpsert(
+        val sentToServer = wsClient.sendSceneUpsert(
             commandId = UUID.randomUUID().toString(),
             sceneId = entity.id,
             name = entity.name,
@@ -1096,6 +1095,16 @@ class SmartHomeRepository(
             commandDelaysSeconds = scene.commandDelaysSeconds,
             schedule = scene.schedule,
         )
+        // A schedule configuration (including enabled=false) must reach the Pi.
+        // Never persist a local "disabled" state when the server could not receive it,
+        // because its independent scheduler might otherwise keep executing the old schedule.
+        if (scene.schedule != null && !sentToServer) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "اتصال به سرور برقرار نیست؛ تغییر زمان‌بندی سناریو ذخیره نشد."
+            else "The server is disconnected; the scene schedule was not changed."
+            return
+        }
+        sceneDao.upsert(entity)
     }
 
     suspend fun deleteScene(sceneId: String) {
