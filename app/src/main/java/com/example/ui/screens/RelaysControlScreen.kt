@@ -70,6 +70,7 @@ import com.example.ui.components.RelayWallSwitchCard
 import com.example.ui.components.ScheduleTimePickerDialog
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalSmartHomeColors
+import com.example.ui.components.RelayStateButton
 
 @Composable
 fun RelaysControlScreen(
@@ -143,19 +144,19 @@ fun RelaysControlScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Physical3DActionButton(
+                        RelayStateButton(
                             text = strings.turnAllOn,
                             icon = Icons.Rounded.Power,
-                            accentColor = smartColors.primaryAccent,
+                            isOn = true,
                             onClick = { pendingMasterAction = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("master_turn_all_on"),
                         )
-                        Physical3DActionButton(
+                        RelayStateButton(
                             text = strings.turnAllOff,
                             icon = Icons.Rounded.PowerOff,
-                            accentColor = smartColors.primaryAccent,
+                            isOn = false,
                             onClick = { pendingMasterAction = false },
                             modifier = Modifier
                                 .weight(1f)
