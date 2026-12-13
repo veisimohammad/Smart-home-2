@@ -159,8 +159,7 @@ class SmartHomeRepository(
                     updatedAt = entity.updatedAt,
                     commandDelaysSeconds = (runCatching { delaysMapAdapter.fromJson(entity.commandDelaysJson) }.getOrNull()
                         ?: emptyMap()).mapNotNull { (k, v) -> k.toIntOrNull()?.let { it to v.coerceAtLeast(0) } }.toMap(),
-                    schedule = runCatching { sceneScheduleAdapter.fromJson(entity.scheduleJson) }.getOrNull()
-                        ?.takeIf { it.enabled },
+                    schedule = runCatching { sceneScheduleAdapter.fromJson(entity.scheduleJson) }.getOrNull(),
                 )
             }
         }
