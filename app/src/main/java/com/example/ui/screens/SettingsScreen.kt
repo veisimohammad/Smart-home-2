@@ -48,6 +48,14 @@ import com.example.ui.components.GlassmorphicCard
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalSmartHomeColors
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
+import com.example.ui.components.TonalActionButton
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.material.icons.rounded.Lock
 
 @Composable
 fun SettingsScreen(
@@ -58,7 +66,7 @@ fun SettingsScreen(
     onThemeChange: (Boolean) -> Unit,
     onNotificationPrefsChange: (NotificationPrefs) -> Unit,
     onActiveRelayCountChange: (Int) -> Unit,
-    onChangePassword: (String, String) -> Unit,
+    onChangePassword: suspend (String, String) -> Boolean,
     onLogout: () -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
@@ -71,10 +79,7 @@ fun SettingsScreen(
     var useWss by remember(preferences.serverConfig.useWss) { mutableStateOf(preferences.serverConfig.useWss) }
     var buildingName by remember(preferences.serverConfig.buildingName) { mutableStateOf(preferences.serverConfig.buildingName) }
     var savedBanner by remember { mutableStateOf(false) }
-    var currentPassword by remember { mutableStateOf("") }
-    var newPassword by remember { mutableStateOf("") }
-    var confirmNewPassword by remember { mutableStateOf("") }
-    var passwordValidation by remember { mutableStateOf<String?>(null) }
+    var showPasswordDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = Modifier
@@ -230,99 +235,184 @@ fun SettingsScreen(
             }
         }
 
-        // Self-service password change.
-        item {
-            GlassmorphicCard(accentGlow = smartColors.primaryAccent) {
-                Text(
-                    text = if (strings.isRtl) "تغییر رمز عبور" else "Change password",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = smartColors.primaryAccent,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = currentPassword,
-                    onValueChange = { currentPassword = it; passwordValidation = null },
-                    label = { Text(if (strings.isRtl) "رمز فعلی" else "Current password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = newPassword,
-                    onValueChange = { newPassword = it; passwordValidation = null },
-                    label = { Text(if (strings.isRtl) "رمز جدید (حداقل ۸ نویسه)" else "New password (at least 8 characters)") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = confirmNewPassword,
-                    onValueChange = { confirmNewPassword = it; passwordValidation = null },
-                    label = { Text(if (strings.isRtl) "تکرار رمز جدید" else "Confirm new password") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                passwordValidation?.let {
-                    Text(it, color = smartColors.error, style = MaterialTheme.typography.bodySmall)
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                Physical3DActionButton(
-                    text = if (strings.isRtl) "ذخیره رمز جدید" else "Save new password",
-                    icon = Icons.Rounded.Save,
-                    accentColor = smartColors.primaryAccent,
-                    onClick = {
-                        when {
-                            currentPassword.isBlank() -> passwordValidation = if (strings.isRtl) "رمز فعلی را وارد کنید." else "Enter your current password."
-                            newPassword.length < 8 -> passwordValidation = if (strings.isRtl) "رمز جدید باید حداقل ۸ نویسه باشد." else "New password must be at least 8 characters."
-                            newPassword != confirmNewPassword -> passwordValidation = if (strings.isRtl) "تکرار رمز جدید مطابقت ندارد." else "New passwords do not match."
-                            else -> {
-                                onChangePassword(currentPassword, newPassword)
-                                currentPassword = ""
-                                newPassword = ""
-                                confirmNewPassword = ""
-                                passwordValidation = null
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        // Account & Version + Logout
+        // Account actions: only "change password" and "log out".
         item {
             GlassmorphicCard {
-                Text(
-                    text = strings.accountSection,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    color = smartColors.textPrimary,
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "${authSession.displayName} (@${authSession.username}) • ${authSession.role.key}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = smartColors.textSecondary,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${strings.appVersionLabel}: ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = smartColors.textMuted,
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Physical3DActionButton(
-                    text = strings.logoutButton,
-                    icon = Icons.Rounded.Logout,
-                    accentColor = smartColors.error,
-                    onClick = onLogout,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("logout_button"),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    TonalActionButton(
+                        text = if (strings.isRtl) "تغییر رمز عبور" else "Change password",
+                        icon = Icons.Rounded.Lock,
+                        accentColor = smartColors.primaryAccent,
+                        onClick = { showPasswordDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("change_password_button"),
+                    )
+                    TonalActionButton(
+                        text = strings.logoutButton,
+                        icon = Icons.Rounded.Logout,
+                        accentColor = smartColors.error,
+                        onClick = onLogout,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("logout_button"),
+                    )
+                }
             }
         }
     }
+
+    if (showPasswordDialog) {
+        ChangePasswordDialog(
+            isFa = strings.isRtl,
+            onDismiss = { showPasswordDialog = false },
+            onSubmit = onChangePassword,
+        )
+    }
+}
+
+private const val MIN_PASSWORD_LENGTH = 8
+
+/** Same style as the user-management dialog: current password, new password, confirmation. */
+@Composable
+private fun ChangePasswordDialog(
+    isFa: Boolean,
+    onDismiss: () -> Unit,
+    onSubmit: suspend (String, String) -> Boolean,
+) {
+    val smartColors = LocalSmartHomeColors.current
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf("") }
+    var newPassword by remember { mutableStateOf("") }
+    var confirm by remember { mutableStateOf("") }
+    var showPasswords by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var success by remember { mutableStateOf(false) }
+
+    fun validate(): String? = when {
+        current.isEmpty() -> if (isFa) "رمز عبور فعلی را وارد کنید." else "Enter your current password."
+        newPassword.length < MIN_PASSWORD_LENGTH ->
+            if (isFa) "رمز جدید باید حداقل ۸ نویسه باشد." else "The new password must be at least 8 characters."
+        newPassword != confirm -> if (isFa) "تکرار رمز جدید مطابقت ندارد." else "The new passwords do not match."
+        newPassword == current ->
+            if (isFa) "رمز جدید باید با رمز فعلی متفاوت باشد." else "The new password must differ from the current one."
+        else -> null
+    }
+
+    val visual = if (showPasswords) VisualTransformation.None else PasswordVisualTransformation()
+    val keyboard = KeyboardOptions(keyboardType = KeyboardType.Password)
+
+    AlertDialog(
+        onDismissRequest = { if (!loading) onDismiss() },
+        shape = RoundedCornerShape(28.dp),
+        containerColor = smartColors.cardGlassSurface,
+        title = {
+            Text(
+                text = if (isFa) "تغییر رمز عبور" else "Change password",
+                color = smartColors.textPrimary,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (success) {
+                    Text(
+                        text = if (isFa) "رمز عبور تغییر کرد؛ از ورود بعدی رمز جدید لازم است."
+                        else "Password changed. Use the new password the next time you sign in.",
+                        color = smartColors.onState,
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                } else {
+                    OutlinedTextField(
+                        value = current,
+                        onValueChange = { current = it; error = null },
+                        label = { Text(if (isFa) "رمز عبور فعلی" else "Current password") },
+                        singleLine = true,
+                        enabled = !loading,
+                        visualTransformation = visual,
+                        keyboardOptions = keyboard,
+                        modifier = Modifier.fillMaxWidth().testTag("current_password_input"),
+                    )
+                    OutlinedTextField(
+                        value = newPassword,
+                        onValueChange = { newPassword = it; error = null },
+                        label = { Text(if (isFa) "رمز جدید (حداقل ۸ نویسه)" else "New password (at least 8 characters)") },
+                        singleLine = true,
+                        enabled = !loading,
+                        visualTransformation = visual,
+                        keyboardOptions = keyboard,
+                        modifier = Modifier.fillMaxWidth().testTag("new_password_input"),
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it; error = null },
+                        label = { Text(if (isFa) "تکرار رمز جدید" else "Confirm new password") },
+                        singleLine = true,
+                        enabled = !loading,
+                        visualTransformation = visual,
+                        keyboardOptions = keyboard,
+                        modifier = Modifier.fillMaxWidth().testTag("confirm_password_input"),
+                    )
+                    TextButton(onClick = { showPasswords = !showPasswords }, enabled = !loading) {
+                        Text(
+                            text = if (showPasswords) (if (isFa) "پنهان کردن رمزها" else "Hide passwords")
+                            else (if (isFa) "نمایش رمزها" else "Show passwords"),
+                            color = smartColors.primaryAccent,
+                        )
+                    }
+                    error?.let {
+                        Text(it, color = smartColors.error, style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (success) {
+                TextButton(onClick = onDismiss) {
+                    Text(if (isFa) "بستن" else "Close", color = smartColors.primaryAccent)
+                }
+            } else {
+                TextButton(
+                    enabled = !loading,
+                    onClick = {
+                        val problem = validate()
+                        if (problem != null) {
+                            error = problem
+                        } else {
+                            loading = true
+                            error = null
+                            scope.launch {
+                                val ok = onSubmit(current, newPassword)
+                                loading = false
+                                if (ok) {
+                                    success = true
+                                } else {
+                                    // Keep the typed values so the user can correct the current password.
+                                    error = if (isFa) "رمز تغییر نکرد. رمز فعلی و اتصال به سرور را بررسی کنید."
+                                    else "Password not changed. Check your current password and the connection."
+                                }
+                            }
+                        }
+                    },
+                ) {
+                    Text(
+                        text = if (loading) (if (isFa) "در حال ذخیره…" else "Saving…") else (if (isFa) "ذخیره" else "Save"),
+                        color = smartColors.primaryAccent,
+                    )
+                }
+            }
+        },
+        dismissButton = {
+            if (!success) {
+                TextButton(onClick = onDismiss, enabled = !loading) {
+                    Text(if (isFa) "انصراف" else "Cancel", color = smartColors.textSecondary)
+                }
+            }
+        },
+    )
 }
 
 @Composable
