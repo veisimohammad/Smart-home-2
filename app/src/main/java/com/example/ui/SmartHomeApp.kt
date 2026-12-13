@@ -328,7 +328,7 @@ fun SmartHomeApp(
                                             securityStatus = securityStatus,
                                             sensors = sensors,
                                             languageCode = preferences.language.code,
-                                            onSecurityAction = viewModel::sendSecurityAction,
+                                            onSecurityAction = { action, sensorIds -> viewModel.sendSecurityAction(action, sensorIds) },
                                         )
                                     }
                                     composable(Routes.SETTINGS) {
@@ -340,7 +340,7 @@ fun SmartHomeApp(
                                             onThemeChange = viewModel::updateDarkTheme,
                                             onNotificationPrefsChange = viewModel::updateNotificationPrefs,
                                             onActiveRelayCountChange = viewModel::updateActiveRelayCount,
-                                            onChangePassword = viewModel::changeOwnPassword,
+                                            onChangePassword = { current, new -> viewModel.changeOwnPassword(current, new) },
                                             onLogout = viewModel::logout,
                                         )
                                     }
