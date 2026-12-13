@@ -330,6 +330,30 @@ class SmartHomeRepository(
                             "ذخیره یا حذف سناریو ناموفق بود." else "Failed to save or delete scene."
                     }
                 }
+                "scene_schedule_disabled" -> {
+                    val sceneId = msg.scene_id
+                    if (!sceneId.isNullOrBlank()) {
+                        scope.launch {
+                            val entity = sceneDao.getById(sceneId) ?: return@launch
+                            val currentSchedule = runCatching {
+                                sceneScheduleAdapter.fromJson(entity.scheduleJson)
+                            }.getOrNull() ?: SceneScheduleConfig()
+                            if (currentSchedule.enabled) {
+                                sceneDao.upsert(
+                                    entity.copy(
+                                        scheduleJson = sceneScheduleAdapter.toJson(
+                                            currentSchedule.copy(enabled = false)
+                                        ),
+                                        updatedAt = System.currentTimeMillis(),
+                                    )
+                                )
+                            }
+                        }
+                    }
+                    _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                        "زمان‌بندی سناریو به پایان رسید و به‌صورت خودکار غیرفعال شد."
+                    else "Scene schedule ended and was automatically disabled."
+                }
                 "relay_config_ack" -> {
                     if (msg.success == true) {
                         msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
