@@ -20,9 +20,9 @@ val RecessedSwitchSurfaceLight = Color(0xFFDDE4EF)
 
 // Semantic Accents & States
 val AccentTurquoise = Color(0xFF2DD4BF)
-val AccentTurquoiseDark = Color(0xFF0D9488)
+val AccentTurquoiseDark = Color(0xFF0F766E) // light theme accent: 5.5:1 on white, 5.1:1 under light-on-accent button labels
 val StateOnEmerald = Color(0xFF34D399)
-val StateOnEmeraldDark = Color(0xFF059669)
+val StateOnEmeraldDark = Color(0xFF047857) // light theme "on": 5.5:1 on white
 val StateOffSlate = Color(0xFF718096)
 val StateWarningAmber = Color(0xFFFFB547)
 val StateErrorRed = Color(0xFFFF5555)
@@ -97,9 +97,9 @@ val LightSmartHomeColors = SmartHomeColors(
     recessedSwitchSurface = RecessedSwitchSurfaceLight,
     primaryAccent = AccentTurquoiseDark,
     onState = StateOnEmeraldDark,
-    offState = StateOffSlate,
-    warning = Color(0xFFD98200),
-    error = Color(0xFFD93030),
+    offState = Color(0xFF64748B),
+    warning = Color(0xFFB45309), // was D98200 (2.9:1 on white)
+    error = Color(0xFFC62828),
     textPrimary = TextPrimaryLight,
     textSecondary = TextSecondaryLight,
     textMuted = TextMutedLight,
