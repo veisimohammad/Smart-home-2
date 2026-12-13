@@ -1242,20 +1242,20 @@ class SmartHomeRepository(
         }
     }
 
-    suspend fun changeOwnPassword(currentPassword: String, newPassword: String) {
+    suspend fun changeOwnPassword(currentPassword: String, newPassword: String): Boolean {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         val username = _authSession.value.username
         if (_authSession.value.isOfflinePreview || !_authSession.value.isLoggedIn) {
             _operationBannerMessage.value = if (isFa) "تغییر رمز در حالت پیش‌نمایش امکان‌پذیر نیست." else "Password change is unavailable in preview mode."
-            return
+            return false
         }
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
-            return
+            return false
         }
         if (currentPassword.isBlank() || newPassword.length < 8) {
             _operationBannerMessage.value = if (isFa) "رمز جدید باید حداقل ۸ نویسه داشته باشد." else "New password must be at least 8 characters."
-            return
+            return false
         }
 
         val challengeDeferred = CompletableDeferred<WsIncomingEnvelope>()
@@ -1265,7 +1265,7 @@ class SmartHomeRepository(
         pendingAuthChallenge = null
         if (challenge == null || challenge.salt.isNullOrBlank() || challenge.nonce.isNullOrBlank()) {
             _operationBannerMessage.value = challenge?.error ?: if (isFa) "دریافت اطلاعات تأیید رمز فعلی ناموفق بود." else "Could not obtain current-password challenge."
-            return
+            return false
         }
 
         val proof = withContext(Dispatchers.Default) {
@@ -1273,7 +1273,7 @@ class SmartHomeRepository(
                 currentPassword,
                 challenge.salt!!,
                 challenge.nonce!!,
-                challenge.iterations ?: Pbkdf2Helper.DEFAULT_ITERATIONS,
+                challenge.iterations ?: Pbkdf2Helper.LEGACY_ITERATIONS,
             )
         }
         val newSalt = Pbkdf2Helper.generateSaltBase64()
@@ -1289,13 +1289,14 @@ class SmartHomeRepository(
         if (!wsClient.sendPasswordChange(requestId, username, proof, challenge.nonce!!, newHash, newSalt)) {
             pendingPasswordChangeResult = null
             _operationBannerMessage.value = if (isFa) "ارسال درخواست تغییر رمز ناموفق بود." else "Could not send password change request."
-            return
+            return false
         }
         val result = withTimeoutOrNull(8_000L) { resultDeferred.await() }
         pendingPasswordChangeResult = null
         if (result == null) {
             _operationBannerMessage.value = if (isFa) "پاسخ سرور برای تغییر رمز دریافت نشد." else "No response received for password change."
         }
+        return result?.success == true
     }
 
     fun deleteUser(userId: String) {
