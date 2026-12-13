@@ -641,7 +641,10 @@ async def handle_client(ws: Any) -> None:
                         valid = False
                         break
                     act = str(act_raw).upper()
-                    if ch not in range(1, state.active_relay_count + 1) or act not in {"ON", "OFF", "TRUE", "FALSE"}:
+                    # Keep scene definitions for all physical channels (1..16), even when
+                    # some channels are temporarily disabled in the active relay configuration.
+                    # Execution paths still filter against active_relay_count.
+                    if ch not in range(1, 17) or act not in {"ON", "OFF", "TRUE", "FALSE"}:
                         valid = False
                         break
                     normalized[str(ch)] = "ON" if act in {"ON", "TRUE"} else "OFF"
@@ -661,7 +664,7 @@ async def handle_client(ws: Any) -> None:
                     except (TypeError, ValueError):
                         delays_valid = False
                         break
-                    if delay_channel not in range(1, state.active_relay_count + 1) or delay_seconds < 0 or delay_seconds > 86400:
+                    if delay_channel not in range(1, 17) or str(delay_channel) not in normalized or delay_seconds < 0 or delay_seconds > 86400:
                         delays_valid = False
                         break
                     delays[str(delay_channel)] = delay_seconds
