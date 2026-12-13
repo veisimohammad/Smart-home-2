@@ -348,12 +348,15 @@ private fun SceneEditorDialog(
     var name by remember { mutableStateOf(initial?.name ?: "") }
     val targetStates = remember {
         mutableStateMapOf<Int, Boolean?>().apply {
-            relays.forEach { relay -> this[relay.channel] = initial?.relayTargets?.get(relay.channel) }
+            // Keep saved commands for channels that are currently outside the active relay count.
+            initial?.relayTargets?.forEach { (channel, state) -> this[channel] = state }
+            relays.forEach { relay -> if (!containsKey(relay.channel)) this[relay.channel] = null }
         }
     }
     val delayTexts = remember {
         mutableStateMapOf<Int, String>().apply {
-            relays.forEach { relay -> this[relay.channel] = initial?.commandDelaysSeconds?.get(relay.channel)?.toString() ?: "0" }
+            initial?.commandDelaysSeconds?.forEach { (channel, seconds) -> this[channel] = seconds.toString() }
+            relays.forEach { relay -> if (!containsKey(relay.channel)) this[relay.channel] = "0" }
         }
     }
     var scheduleEnabled by remember { mutableStateOf(initial?.schedule?.enabled ?: false) }
@@ -393,6 +396,56 @@ private fun SceneEditorDialog(
                     style = MaterialTheme.typography.labelMedium,
                     color = smartColors.textSecondary,
                 )
+                val activeRelayChannels = relays.mapTo(mutableSetOf()) { it.channel }
+                val inactiveTargets = targetStates.entries
+                    .filter { (channel, state) -> state != null && channel !in activeRelayChannels }
+                    .sortedBy { it.key }
+                if (inactiveTargets.isNotEmpty()) {
+                    Text(
+                        "فرمان‌های ذخیره‌شده برای کانال‌های غیرفعال",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = smartColors.warning,
+                    )
+                    Text(
+                        "این فرمان‌ها حذف نمی‌شوند؛ تا زمانی که کانال دوباره فعال نشود، هنگام اجرای سناریو نادیده گرفته می‌شوند.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = smartColors.textSecondary,
+                    )
+                    inactiveTargets.forEach { (channel, current) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "کانال $channel (غیرفعال)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = smartColors.textPrimary,
+                                modifier = Modifier.weight(1f),
+                            )
+                            StateChoiceChip(
+                                label = strings.stateOn,
+                                selected = current == true,
+                                color = smartColors.onState,
+                                onClick = { targetStates[channel] = true },
+                            )
+                            StateChoiceChip(
+                                label = strings.stateOff,
+                                selected = current == false,
+                                color = smartColors.error,
+                                onClick = { targetStates[channel] = false },
+                            )
+                            TextButton(
+                                onClick = {
+                                    targetStates[channel] = null
+                                    delayTexts.remove(channel)
+                                },
+                            ) {
+                                Text("حذف")
+                            }
+                        }
+                    }
+                }
                 relays.forEach { relay ->
                     val current = targetStates[relay.channel]
                     Column(
