@@ -1080,7 +1080,7 @@ async def scene_schedule_loop() -> None:
 
 async def main() -> None:
     host = os.environ.get("SMARTHOME_HOST", "0.0.0.0")
-    port = int(os.environ.get("SMARTHOME_PORT", "8765"))
+    port = int(os.environ.get("SMARTHOME_PORT", "8766"))
     cert_file = os.environ.get("SMARTHOME_TLS_CERT")
     key_file = os.environ.get("SMARTHOME_TLS_KEY")
     ssl_ctx = None
