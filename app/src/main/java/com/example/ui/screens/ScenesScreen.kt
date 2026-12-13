@@ -465,7 +465,10 @@ private fun SceneEditorDialog(
                 }
                 if (scheduleConnectionError) {
                     Text(
-                        "اتصال به سرور برقرار نیست؛ زمان‌بندی ذخیره نشد. پس از اتصال دوباره ذخیره کنید.",
+                        if (initial?.schedule?.enabled == true && !scheduleEnabled)
+                            "برای غیرفعال‌کردن زمان‌بندی فعال، اتصال به سرور ضروری است؛ پس از اتصال دوباره ذخیره کنید."
+                        else
+                            "اتصال به سرور برقرار نیست؛ زمان‌بندی ذخیره نشد. پس از اتصال دوباره ذخیره کنید.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.error,
                     )
@@ -533,7 +536,9 @@ private fun SceneEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (scheduleEnabled && !canSchedule) {
+                    if ((scheduleEnabled || initial?.schedule?.enabled == true) && (!canSchedule || !canEditSchedule)) {
+                        // Both enabling and disabling an already-active schedule must reach the server.
+                        // Otherwise a local-only edit could leave the server scheduler running.
                         scheduleConnectionError = true
                     } else {
                         val mapped = targetStates.entries.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
@@ -562,7 +567,7 @@ private fun SceneEditorDialog(
                                         endDate = endDate,
                                         days = scheduleDays.sorted(),
                                         timezoneId = java.util.TimeZone.getDefault().id,
-                                    ) else initial?.schedule,
+                                    ) else initial?.schedule?.copy(enabled = false),
                                 )
                             )
                         }
