@@ -733,6 +733,17 @@ async def handle_client(ws: Any) -> None:
                     act = str(raw_act).upper()
                     if ch in range(1, state.active_relay_count + 1) and act in {"ON", "OFF", "TRUE", "FALSE"}:
                         validated[ch] = act in {"ON", "TRUE"}
+                if not validated:
+                    await ws.send(json.dumps({
+                        "type": "scene_result",
+                        "id": msg.get("id"),
+                        "scene_id": msg.get("scene_id"),
+                        "total": 0,
+                        "succeeded_channels": [],
+                        "failed_channels": [],
+                        "error": "هیچ فرمانی برای کانال فعال وجود ندارد.",
+                    }, ensure_ascii=False))
+                    continue
                 delays_raw = msg.get("command_delays_seconds") or {}
                 delays: Dict[int, int] = {}
                 if isinstance(delays_raw, dict):
@@ -1026,6 +1037,21 @@ async def scene_schedule_loop() -> None:
                 if today < start_date or weekday not in schedule.get("days", []):
                     continue
                 if clock != schedule.get("start_time"):
+                    continue
+                scene_targets = scene.get("targets") or {}
+                has_active_target = False
+                if isinstance(scene_targets, dict):
+                    for raw_channel in scene_targets:
+                        try:
+                            channel = int(raw_channel)
+                        except (TypeError, ValueError):
+                            continue
+                        if channel in range(1, state.active_relay_count + 1):
+                            has_active_target = True
+                            break
+                if not has_active_target:
+                    # Do not consume this schedule occurrence when all saved targets
+                    # are temporarily outside the active relay configuration.
                     continue
                 run_key = f"{date_key}T{clock}"
                 if schedule.get("last_run_key") == run_key:
