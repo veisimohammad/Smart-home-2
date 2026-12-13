@@ -93,6 +93,7 @@ data class SceneScheduleConfig(
     val enabled: Boolean = false,
     val startDate: String = "",
     val startTime: String = "",
+    val endTime: String = "23:59",
     val endDate: String = "",
     val days: List<Int> = emptyList(),
     val timezoneId: String = java.util.TimeZone.getDefault().id,
