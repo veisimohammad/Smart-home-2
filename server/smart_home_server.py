@@ -61,6 +61,18 @@ def pbkdf2_hex(password: str, salt_b64: str, iterations: int = PASSWORD_HASH_ITE
     return dk.hex()
 
 
+LEGACY_PASSWORD_ITERATIONS = 100_000
+
+
+def user_iterations(user: Dict[str, Any]) -> int:
+    """Return the stored PBKDF2 count, preserving compatibility with pre-upgrade accounts."""
+    try:
+        value = int(user.get("password_iterations") or LEGACY_PASSWORD_ITERATIONS)
+    except (TypeError, ValueError):
+        return LEGACY_PASSWORD_ITERATIONS
+    return value if value > 0 else LEGACY_PASSWORD_ITERATIONS
+
+
 def valid_password_material(password_hash: Any, salt_b64: Any) -> bool:
     if not isinstance(password_hash, str) or len(password_hash) != 64:
         return False
@@ -351,7 +363,7 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "salt": user["salt"],
                     "nonce": nonce,
-                    "iterations": int(user.get("password_iterations", 100_000)),
+                    "iterations": user_iterations(user),
                 }))
                 continue
 
@@ -393,12 +405,17 @@ async def handle_client(ws: Any) -> None:
                 if not user or uname != user.get("username") or session.get("pending_user") != uname:
                     await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "درخواست تغییر رمز معتبر نیست."}))
                     continue
+                if session.get("pw_failures", 0) >= 5:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "تعداد تلاش‌های ناموفق زیاد است. دوباره وارد شوید."}, ensure_ascii=False))
+                    continue
                 if not nonce or msg.get("nonce") != nonce:
                     await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "اعتبار درخواست تغییر رمز منقضی شده است."}))
                     continue
                 expected = hashlib.sha256(f"{user['password_hash']}:{nonce}".encode("utf-8")).hexdigest()
-                if not secrets.compare_digest(expected, msg.get("proof", "")):
-                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "رمز فعلی صحیح نیست."}))
+                session["nonce"] = None
+                if not secrets.compare_digest(expected, str(msg.get("proof", ""))):
+                    session["pw_failures"] = session.get("pw_failures", 0) + 1
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "رمز فعلی صحیح نیست."}, ensure_ascii=False))
                     continue
                 new_hash = msg.get("new_password_hash")
                 new_salt = msg.get("new_salt")
@@ -408,6 +425,7 @@ async def handle_client(ws: Any) -> None:
                 user["salt"] = new_salt
                 user["password_hash"] = new_hash.lower()
                 user["password_iterations"] = PASSWORD_HASH_ITERATIONS
+                session["pw_failures"] = 0
                 USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 for client_ws, client_session in list(state.clients.items()):
                     if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
