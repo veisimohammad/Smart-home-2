@@ -29,6 +29,9 @@ interface SceneDao {
     @Query("SELECT COUNT(*) FROM scenes")
     suspend fun count(): Int
 
+    @Query("SELECT * FROM scenes WHERE id = :sceneId LIMIT 1")
+    suspend fun getById(sceneId: String): SceneEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(scene: SceneEntity)
 
