@@ -58,6 +58,11 @@ import androidx.compose.ui.unit.dp
 import com.example.domain.model.ConnectionStatus
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalSmartHomeColors
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 
 @Composable
 fun GlassmorphicCard(
@@ -284,4 +289,132 @@ fun OfflinePreviewBanner(
             )
         }
     }
+}
+
+/**
+ * Bulk relay button that reuses the look of the relay tiles:
+ * [isOn] = true -> the green "ON" tile style, false -> the quiet recessed "OFF" tile style.
+ */
+@Composable
+fun RelayStateButton(
+    text: String,
+    icon: ImageVector,
+    isOn: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+) {
+    val colors = LocalSmartHomeColors.current
+    val haptic = LocalHapticFeedback.current
+    val shape = RoundedCornerShape(18.dp)
+    val accent = colors.onState
+
+    val fill = if (isOn) {
+        Brush.verticalGradient(listOf(accent.copy(alpha = 0.26f), accent.copy(alpha = 0.08f)))
+    } else {
+        Brush.verticalGradient(listOf(colors.recessedSwitchSurface, colors.recessedSwitchSurface))
+    }
+    val contentColor = when {
+        !enabled -> colors.textMuted
+        isOn -> readableOn(accent.copy(alpha = 0.17f).compositeOver(colors.cardGlassSurface), accent)
+        else -> colors.textSecondary
+    }
+    val iconColor = if (enabled && !isOn) colors.offState else contentColor
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(fill)
+            .border(
+                width = if (isOn) 1.5.dp else 1.dp,
+                color = if (isOn) accent.copy(alpha = 0.6f) else colors.glassBorder,
+                shape = shape,
+            )
+            .semantics { role = Role.Button }
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(imageVector = icon, contentDescription = null, tint = iconColor, modifier = Modifier.size(20.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = contentColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** Soft tonal button: tinted background + outline + accent label (label contrast is kept at WCAG AA). */
+@Composable
+fun TonalActionButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    accentColor: Color? = null,
+    enabled: Boolean = true,
+) {
+    val colors = LocalSmartHomeColors.current
+    val haptic = LocalHapticFeedback.current
+    val accent = accentColor ?: colors.primaryAccent
+    val shape = RoundedCornerShape(18.dp)
+    val label = if (enabled) {
+        readableOn(accent.copy(alpha = 0.14f).compositeOver(colors.cardGlassSurface), accent)
+    } else {
+        colors.textMuted
+    }
+
+    Row(
+        modifier = modifier
+            .heightIn(min = 52.dp)
+            .clip(shape)
+            .background(if (enabled) accent.copy(alpha = 0.14f) else colors.recessedSwitchSurface)
+            .border(1.dp, if (enabled) accent.copy(alpha = 0.55f) else colors.glassBorder, shape)
+            .semantics { role = Role.Button }
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(imageVector = icon, contentDescription = null, tint = label, modifier = Modifier.size(20.dp))
+            Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = label,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
+
+/** Moves [foreground] toward black/white until it reaches [minRatio]:1 contrast on [background]. */
+private fun readableOn(background: Color, foreground: Color, minRatio: Float = 4.5f): Color {
+    val target = if (background.luminance() > 0.5f) Color.Black else Color.White
+    var result = foreground
+    var steps = 0
+    while (contrastRatio(result, background) < minRatio && steps < 12) {
+        result = lerp(result, target, 0.12f)
+        steps++
+    }
+    return result
 }
