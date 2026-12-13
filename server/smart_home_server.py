@@ -679,6 +679,7 @@ async def handle_client(ws: Any) -> None:
                     "enabled": bool(schedule_raw.get("enabled", False)),
                     "start_date": str(schedule_raw.get("start_date") or ""),
                     "start_time": str(schedule_raw.get("start_time") or ""),
+                    "end_time": str(schedule_raw.get("end_time") or "23:59"),
                     "end_date": str(schedule_raw.get("end_date") or ""),
                     "days": schedule_raw.get("days") or [],
                     "timezone_id": str(schedule_raw.get("timezone_id") or "UTC"),
@@ -689,9 +690,10 @@ async def handle_client(ws: Any) -> None:
                         ZoneInfo(schedule["timezone_id"])
                         start_day = datetime.strptime(schedule["start_date"], "%Y-%m-%d").date()
                         end_day = datetime.strptime(schedule["end_date"], "%Y-%m-%d").date()
-                        datetime.strptime(schedule["start_time"], "%H:%M")
+                        start_clock = datetime.strptime(schedule["start_time"], "%H:%M")
+                        end_clock = datetime.strptime(schedule["end_time"], "%H:%M")
                         valid_scene_days = isinstance(schedule["days"], list) and bool(schedule["days"]) and all(isinstance(d, int) and 0 <= d <= 6 for d in schedule["days"])
-                        if end_day < start_day or not valid_scene_days:
+                        if end_day < start_day or end_clock <= start_clock or not valid_scene_days:
                             raise ValueError("invalid date range or weekdays")
                     except Exception:
                         await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "تاریخ، ساعت یا روزهای زمان‌بندی سناریو نامعتبر است."}))
@@ -1026,6 +1028,12 @@ async def scene_schedule_loop() -> None:
                     date_key = today.isoformat()
                     start_date = datetime.strptime(schedule.get("start_date", ""), "%Y-%m-%d").date()
                     end_date = datetime.strptime(schedule.get("end_date", ""), "%Y-%m-%d").date()
+                    start_time = schedule.get("start_time", "")
+                    end_time = schedule.get("end_time") or "23:59"
+                    datetime.strptime(start_time, "%H:%M")
+                    datetime.strptime(end_time, "%H:%M")
+                    if end_time <= start_time:
+                        raise ValueError("invalid scene schedule time window")
                 except Exception:
                     schedule["enabled"] = False
                     changed = True
@@ -1036,7 +1044,11 @@ async def scene_schedule_loop() -> None:
                     continue
                 if today < start_date or weekday not in schedule.get("days", []):
                     continue
-                if clock != schedule.get("start_time"):
+                # The scene runs once at start_time only. end_time is an upper
+                # boundary for the permitted daily window; it never triggers OFF.
+                if not (start_time <= clock < end_time):
+                    continue
+                if clock != start_time:
                     continue
                 scene_targets = scene.get("targets") or {}
                 has_active_target = False
