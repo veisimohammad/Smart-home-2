@@ -99,6 +99,19 @@ data class WsPasswordChange(
 )
 
 @JsonClass(generateAdapter = true)
+data class WsRelayConfigUpdate(
+    val type: String = "relay_config_update",
+    val id: String,
+    val active_relay_count: Int,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsLogsClear(
+    val type: String = "logs_clear",
+    val id: String,
+)
+
+@JsonClass(generateAdapter = true)
 data class WsUserCommand(
     val type: String = "user_command",
     val id: String,
