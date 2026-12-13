@@ -55,7 +55,7 @@ fun UsersScreen(
     users: List<UserAccount>,
     onRefreshUsers: () -> Unit,
     onCreateUser: (String, String, UserRole, String) -> Unit,
-    onUpdateUser: (String, String, UserRole, Boolean) -> Unit,
+    onUpdateUser: (String, String, UserRole, Boolean, String) -> Unit,
     onDeleteUser: (String) -> Unit,
 ) {
     val smartColors = LocalSmartHomeColors.current
@@ -190,9 +190,10 @@ fun UsersScreen(
     editingUser?.let { target ->
         UserFormDialog(
             initial = target,
+            isSelf = target.username == authSession.username,
             onDismiss = { editingUser = null },
-            onConfirm = { _, dname, role, _, active ->
-                onUpdateUser(target.id, dname, role, active)
+            onConfirm = { _, dname, role, pass, active ->
+                onUpdateUser(target.id, dname, role, active, pass)
                 editingUser = null
             },
         )
@@ -202,6 +203,7 @@ fun UsersScreen(
 @Composable
 private fun UserFormDialog(
     initial: UserAccount?,
+    isSelf: Boolean = false,
     onDismiss: () -> Unit,
     onConfirm: (String, String, UserRole, String, Boolean) -> Unit,
 ) {
@@ -209,6 +211,11 @@ private fun UserFormDialog(
     var username by remember { mutableStateOf(initial?.username ?: "") }
     var displayName by remember { mutableStateOf(initial?.displayName ?: "") }
     var password by remember { mutableStateOf("") }
+    var confirmPassword by remember { mutableStateOf("") }
+    var formError by remember { mutableStateOf<String?>(null) }
+    val isFa = strings.isRtl
+    // The server refuses password resets for your own account here: it needs your current password (Settings).
+    val passwordEditable = initial == null || !isSelf
     var role by remember { mutableStateOf(initial?.role ?: UserRole.USER) }
     var isActive by remember { mutableStateOf(initial?.isActive ?: true) }
 
@@ -233,15 +240,39 @@ private fun UserFormDialog(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                if (initial == null) {
+                if (passwordEditable) {
                     OutlinedTextField(
                         value = password,
-                        onValueChange = { password = it },
-                        label = { Text(strings.passwordLabel) },
+                        onValueChange = { password = it; formError = null },
+                        label = { Text(if (initial == null) strings.passwordLabel else if (isFa) "رمز جدید (اختیاری)" else "New password (optional)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    OutlinedTextField(
+                        value = confirmPassword,
+                        onValueChange = { confirmPassword = it; formError = null },
+                        label = { Text(if (isFa) "تکرار رمز عبور" else "Confirm password") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (initial != null) {
+                    Text(
+                        text = if (!passwordEditable) {
+                            if (isFa) "رمز خودتان را از «تنظیمات › تغییر رمز عبور» و با وارد کردن رمز فعلی عوض کنید."
+                            else "Change your own password in Settings › Change password using your current password."
+                        } else {
+                            if (isFa) "رمز فعلی کاربر قابل مشاهده نیست. برای حفظ آن این فیلدها را خالی بگذارید."
+                            else "The current password cannot be viewed. Leave these empty to keep it."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LocalSmartHomeColors.current.textSecondary,
+                    )
+                }
+                formError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = LocalSmartHomeColors.current.error)
                 }
                 Text(strings.roleLabel, style = MaterialTheme.typography.labelMedium)
                 UserRole.entries.forEach { itemRole ->
@@ -270,9 +301,18 @@ private fun UserFormDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val valid = if (initial == null) username.isNotBlank() && password.length >= 4 else displayName.isNotBlank()
-                    if (valid) {
-                        onConfirm(username, displayName.ifBlank { username }, role, password, isActive)
+                    val passwordRequired = passwordEditable && (initial == null || password.isNotEmpty())
+                    val problem: String? = when {
+                        initial == null && username.isBlank() -> if (isFa) "نام کاربری را وارد کنید." else "Enter a username."
+                        initial != null && displayName.isBlank() -> if (isFa) "نام نمایشی را وارد کنید." else "Enter a display name."
+                        passwordRequired && password.length < 8 -> if (isFa) "رمز عبور باید حداقل ۸ نویسه باشد." else "The password must be at least 8 characters."
+                        passwordRequired && password != confirmPassword -> if (isFa) "تکرار رمز عبور یکسان نیست." else "The passwords do not match."
+                        else -> null
+                    }
+                    if (problem != null) {
+                        formError = problem
+                    } else {
+                        onConfirm(username, displayName.ifBlank { username }, role, if (passwordEditable) password else "", isActive)
                     }
                 }
             ) {

@@ -1,5 +1,7 @@
 package com.example.ui.screens
 
+import android.app.TimePickerDialog
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -28,8 +30,12 @@ import androidx.compose.material.icons.rounded.Power
 import androidx.compose.material.icons.rounded.PowerOff
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
@@ -47,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -60,8 +67,10 @@ import com.example.ui.components.OfflinePreviewBanner
 import com.example.ui.components.Physical3DActionButton
 import com.example.ui.components.RelayIconMapper
 import com.example.ui.components.RelayWallSwitchCard
+import com.example.ui.components.ScheduleTimePickerDialog
 import com.example.ui.i18n.LocalAppStrings
 import com.example.ui.theme.LocalSmartHomeColors
+import com.example.ui.components.RelayStateButton
 
 @Composable
 fun RelaysControlScreen(
@@ -71,6 +80,7 @@ fun RelaysControlScreen(
     relaySchedules: List<RelaySchedule>,
     languageCode: String,
     onRefreshSchedules: () -> Unit,
+    onNavigateHome: () -> Unit,
     onSaveSchedule: (RelaySchedule) -> Unit,
     onDeleteSchedule: (String) -> Unit,
     onToggleRelay: (Int) -> Unit,
@@ -122,37 +132,31 @@ fun RelaysControlScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Text(
-                            text = strings.relaysTitle,
-                            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                            color = smartColors.textPrimary,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { showScheduleDialog = true }) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = null)
-                                Text("زمان‌بندی")
-                            }
-                            ConnectionStatusPill(status = connectionStatus)
+                        // In Persian RTL layout, schedule is placed at the right edge.
+                        TextButton(onClick = { showScheduleDialog = true }) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = null)
+                            Text("زمان‌بندی")
                         }
+                        ConnectionStatusPill(status = connectionStatus)
                     }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        Physical3DActionButton(
+                        RelayStateButton(
                             text = strings.turnAllOn,
                             icon = Icons.Rounded.Power,
-                            accentColor = smartColors.onState,
+                            isOn = true,
                             onClick = { pendingMasterAction = true },
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("master_turn_all_on"),
                         )
-                        Physical3DActionButton(
+                        RelayStateButton(
                             text = strings.turnAllOff,
                             icon = Icons.Rounded.PowerOff,
-                            accentColor = smartColors.error,
+                            isOn = false,
                             onClick = { pendingMasterAction = false },
                             modifier = Modifier
                                 .weight(1f)
@@ -238,7 +242,7 @@ private fun EditRelayDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("${strings.renameRelayTitle} • کانال ${relay.channel}") },
+        title = { Text("${strings.renameRelayTitle} • ${relay.customName}") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(
@@ -316,17 +320,21 @@ private fun RelaySchedulesDialog(
     onSave: (RelaySchedule) -> Unit,
     onDelete: (String) -> Unit,
 ) {
-    var channelText by remember { mutableStateOf("1") }
+    val context = LocalContext.current
+    var selectedChannel by remember { mutableStateOf(relays.firstOrNull()?.channel ?: 1) }
+    var channelMenuExpanded by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("08:00") }
+    var showTimePicker by remember { mutableStateOf(false) }
+    val languageCode = if (LocalAppStrings.current.isRtl) "fa" else "en"
     var turnOn by remember { mutableStateOf(true) }
     var selectedDays by remember { mutableStateOf(setOf(0, 1, 2, 3, 4, 5, 6)) }
     val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
-    val validChannel = channelText.toIntOrNull()?.takeIf { it in 1..16 }
+    val validChannel = selectedChannel.takeIf { selected -> relays.any { it.channel == selected } }
     val validTime = Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$").matches(timeText.trim())
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("زمان‌بندی مستقل رله‌ها") },
+        title = { Text("زمان‌بندی مستقل کلید‌ها") },
         text = {
             Column(
                 modifier = Modifier
@@ -350,7 +358,7 @@ private fun RelaySchedulesDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val relayName = relays.firstOrNull { it.channel == item.channel }?.customName ?: "رله ${item.channel}"
+                            val relayName = relays.firstOrNull { it.channel == item.channel }?.customName ?: "کلید ${item.channel}"
                             Column(modifier = Modifier.weight(1f)) {
                                 Text("$relayName • ${if (item.turnOn) "روشن" else "خاموش"} • ${item.time}")
                                 Text(
@@ -376,20 +384,51 @@ private fun RelaySchedulesDialog(
                     }
                 }
                 Text("افزودن زمان‌بندی", style = MaterialTheme.typography.titleSmall)
-                OutlinedTextField(
-                    value = channelText,
-                    onValueChange = { channelText = it.filter(Char::isDigit).take(2) },
-                    label = { Text("شماره کانال (۱ تا ۱۶)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = canEdit,
-                )
+                Box {
+                    OutlinedTextField(
+                        value = relays.firstOrNull { it.channel == selectedChannel }?.let { "کلید ${it.channel} ـ ${it.customName}" } ?: "انتخاب کلید",
+                        onValueChange = {},
+                        readOnly = true,
+                        label = { Text("انتخاب کلید") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                        trailingIcon = {
+                            IconButton(onClick = { channelMenuExpanded = true }, enabled = canEdit) {
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = "نمایش فهرست کلیدها")
+                            }
+                        },
+                        enabled = canEdit,
+                    )
+                    DropdownMenu(
+                        expanded = channelMenuExpanded,
+                        onDismissRequest = { channelMenuExpanded = false },
+                    ) {
+                        relays.sortedBy { it.channel }.forEach { relay ->
+                            DropdownMenuItem(
+                                text = { Text("کلید ${relay.channel} ـ ${relay.customName}") },
+                                onClick = {
+                                    selectedChannel = relay.channel
+                                    channelMenuExpanded = false
+                                },
+                            )
+                        }
+                    }
+                }
                 OutlinedTextField(
                     value = timeText,
-                    onValueChange = { timeText = it.take(5) },
-                    label = { Text("ساعت اجرا (مثلاً 08:30)") },
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("ساعت اجرا") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { showTimePicker = true },
+                            enabled = canEdit,
+                        ) {
+                            Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت")
+                        }
+                    },
                     enabled = canEdit,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -412,7 +451,7 @@ private fun RelaySchedulesDialog(
                     }
                 }
                 Text(
-                    text = "هر زمان‌بندی یک فرمان مستقل روشن یا خاموش دارد. اجرا حتی با بسته بودن برنامه، توسط Raspberry Pi انجام می‌شود.",
+                    text = "هر زمان‌بندی یک فرمان مستقل روشن یا خاموش دارد. اجرا حتی با بسته بودن برنامه، توسط سرور انجام می‌شود.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalSmartHomeColors.current.textSecondary,
                 )
@@ -441,4 +480,16 @@ private fun RelaySchedulesDialog(
             TextButton(onClick = onDismiss) { Text("بستن") }
         },
     )
+
+    if (showTimePicker) {
+        ScheduleTimePickerDialog(
+            initialTime = timeText,
+            languageCode = languageCode,
+            onDismiss = { showTimePicker = false },
+            onConfirm = { time ->
+                timeText = time
+                showTimePicker = false
+            },
+        )
+    }
 }

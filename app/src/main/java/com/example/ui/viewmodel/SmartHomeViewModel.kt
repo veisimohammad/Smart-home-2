@@ -61,6 +61,10 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val eventLogs: StateFlow<List<EventLogItem>> = repository.eventLogs
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    fun connectToServerOnStartup(config: ServerConfig) {
+        repository.connectToServerOnStartup(config)
+    }
+
     fun login(username: String, password: String) {
         viewModelScope.launch {
             repository.login(username, password)
@@ -87,6 +91,14 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.updateRelayMetadata(channel, customName, icon)
         }
+    }
+
+    fun updateActiveRelayCount(count: Int) {
+        repository.updateActiveRelayCount(count)
+    }
+
+    fun clearEventHistory() {
+        repository.clearEventHistory()
     }
 
     fun refreshRelaySchedules() {
@@ -121,8 +133,8 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         repository.clearSceneProgress()
     }
 
-    fun sendSecurityAction(action: String) {
-        repository.sendSecurityAction(action)
+    fun sendSecurityAction(action: String, sensorIds: List<String>? = null) {
+        repository.sendSecurityAction(action, sensorIds)
     }
 
     fun refreshUsers() {
@@ -133,9 +145,12 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         repository.createUser(username, displayName, role, password)
     }
 
-    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean) {
-        repository.updateUser(userId, displayName, role, isActive)
+    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean, newPassword: String = "") {
+        repository.updateUser(userId, displayName, role, isActive, newPassword)
     }
+
+    suspend fun changeOwnPassword(currentPassword: String, newPassword: String): Boolean =
+        repository.changeOwnPassword(currentPassword, newPassword)
 
     fun deleteUser(userId: String) {
         repository.deleteUser(userId)

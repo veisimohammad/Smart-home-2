@@ -7,7 +7,11 @@ import javax.crypto.spec.PBEKeySpec
 
 object Pbkdf2Helper {
     private const val ALGORITHM = "PBKDF2WithHmacSHA256"
-    const val DEFAULT_ITERATIONS = 100_000
+    /** Used for every NEW hash: new users, changed passwords, admin password resets. */
+    const val DEFAULT_ITERATIONS = 600_000
+
+    /** Accounts created before the 600k upgrade keep this count until their password is changed. */
+    const val LEGACY_ITERATIONS = 100_000
     private const val KEY_LENGTH_BITS = 256
 
     fun deriveHashHex(

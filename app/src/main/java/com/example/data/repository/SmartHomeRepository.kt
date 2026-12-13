@@ -54,6 +54,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -121,9 +122,10 @@ class SmartHomeRepository(
     val relays: StateFlow<List<RelayChannel>> = combine(
         relayMetadataDao.observeAll(),
         serverRelayStates,
-    ) { metadataList, stateMap ->
+        preferences,
+    ) { metadataList, stateMap, prefs ->
         val metaByChannel = metadataList.associateBy { it.channel }
-        (1..16).map { ch ->
+        (1..prefs.activeRelayCount.coerceIn(1, 16)).map { ch ->
             val meta = metaByChannel[ch]
             val st = stateMap[ch] ?: ConfirmedRelayState()
             RelayChannel(
@@ -179,10 +181,13 @@ class SmartHomeRepository(
     }
 
     private val pendingCommandTimeouts = ConcurrentHashMap<String, Job>()
+    private val pendingSceneDeleteCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
+    private var pendingPasswordChangeResult: CompletableDeferred<WsIncomingEnvelope>? = null
     private var previousConnStatus: ConnectionStatus = ConnectionStatus.DISCONNECTED
+    private var lastRequestedServerConfig: ServerConfig? = null
 
     init {
         scope.launch { seedDefaultsIfEmpty() }
@@ -201,8 +206,9 @@ class SmartHomeRepository(
             }
             relayMetadataDao.upsertAll(defaults)
         }
-        if (sceneDao.count() == 0) {
-            val now = System.currentTimeMillis()
+        if (!settingsDataStore.haveDefaultScenesBeenSeeded()) {
+            if (sceneDao.count() == 0) {
+                val now = System.currentTimeMillis()
             val defaultScenes = listOf(
                 createSceneEntity("scene_home", "ورود به منزل (Home)", "home", mapOf(1 to true, 2 to true, 3 to true, 16 to true), true, now),
                 createSceneEntity("scene_away", "خروج از منزل (Away)", "away", (1..15).associateWith { false } + mapOf(16 to true), true, now - 1),
@@ -211,7 +217,10 @@ class SmartHomeRepository(
                 createSceneEntity("scene_vacation", "مسافرت (Vacation)", "vacation", (1..16).associateWith { false } + mapOf(12 to true), true, now - 4),
                 createSceneEntity("scene_all_off", "خاموشی کامل (All OFF)", "all_off", (1..16).associateWith { false }, true, now - 5),
             )
-            sceneDao.upsertAll(defaultScenes)
+                sceneDao.upsertAll(defaultScenes)
+            }
+            // Persist the one-time initialization even if the user later deletes every scene.
+            settingsDataStore.markDefaultScenesSeeded()
         }
     }
 
@@ -258,7 +267,7 @@ class SmartHomeRepository(
                         notifier.notifyAlert(
                             id = 2001,
                             title = if (isFa) "اتصال خانه هوشمند" else "Smart Home Connected",
-                            message = if (isFa) "ارتباط با سرور رزبری پای برقرار شد." else "Raspberry Pi server connection restored.",
+                            message = if (isFa) "ارتباط با سرور برقرار شد." else "Server connection restored.",
                         )
                     }
                     if (_authSession.value.isLoggedIn && !_authSession.value.isOfflinePreview) {
@@ -280,7 +289,7 @@ class SmartHomeRepository(
                         notifier.notifyAlert(
                             id = 2002,
                             title = if (isFa) "قطع ارتباط سرور" else "Server Disconnected",
-                            message = if (isFa) "ارتباط با سرور رزبری پای قطع شد." else "Connection to Raspberry Pi lost.",
+                            message = if (isFa) "ارتباط با سرور قطع شد." else "Server connection lost.",
                             isCritical = true,
                         )
                     }
@@ -295,20 +304,53 @@ class SmartHomeRepository(
             when (msg.type) {
                 "auth_challenge" -> pendingAuthChallenge?.complete(msg)
                 "auth_result" -> pendingAuthResult?.complete(msg)
+                "password_change_result" -> {
+                    msg.id?.let { pendingPasswordChangeResult?.complete(msg) }
+                    _operationBannerMessage.value = if (msg.success == true) {
+                        if (preferences.value.language == AppLanguage.PERSIAN) "رمز عبور با موفقیت تغییر کرد." else "Password changed successfully."
+                    } else {
+                        msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN) "تغییر رمز عبور انجام نشد." else "Password change failed."
+                    }
+                }
                 "status_response" -> applyFullStatus(msg)
                 "relay_schedule_ack" -> {
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
-                            "ذخیره زمان‌بندی رله ناموفق بود." else "Failed to save relay schedule."
+                            "ذخیره زمان‌بندی کلید ناموفق بود." else "Failed to save relay schedule."
                     } else if (msg.success == true) {
                         _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
-                            "زمان‌بندی رله در سرور ذخیره شد." else "Relay schedule saved on the server."
+                            "زمان‌بندی کلید در سرور ذخیره شد." else "Relay schedule saved on the server."
                     }
                 }
                 "scene_ack" -> {
+                    msg.id?.let { pendingSceneDeleteCommands.remove(it) }?.complete(msg)
                     if (msg.success == false) {
                         _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
-                            "ذخیره سناریو یا زمان‌بندی آن ناموفق بود." else "Failed to save scene or its schedule."
+                            "ذخیره یا حذف سناریو ناموفق بود." else "Failed to save or delete scene."
+                    }
+                }
+                "relay_config_ack" -> {
+                    if (msg.success == true) {
+                        msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
+                        _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تعداد کلیدهای فعال به‌روزرسانی شد."
+                        else "Active key count updated."
+                    } else {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تغییر تعداد کلیدها انجام نشد."
+                        else "Active key count was not changed."
+                    }
+                }
+                "logs_clear_ack" -> {
+                    if (msg.success == true) {
+                        eventLogDao.clearAll()
+                        _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                            "تاریخچه رویدادها توسط مدیر پاک شد."
+                        else "Event history cleared by administrator."
+                    } else {
+                        _operationBannerMessage.value = msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                            "پاک‌سازی تاریخچه ناموفق بود."
+                        else "Failed to clear event history."
                     }
                 }
                 "relay_schedules" -> {
@@ -377,6 +419,7 @@ class SmartHomeRepository(
         val config = preferences.value.serverConfig
 
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            lastRequestedServerConfig = config
             wsClient.connect(config, autoReconnect = true)
             val connected = withTimeoutOrNull(5_500L) {
                 wsClient.connectionStatus.first {
@@ -385,9 +428,9 @@ class SmartHomeRepository(
             }
             if (connected != ConnectionStatus.CONNECTED) {
                 val msg = if (isFa) {
-                    "اتصال به سرور رزبری پای (${config.host}:${config.port}) برقرار نشد."
+                    "اتصال به سرور (${config.host}:${config.port}) برقرار نشد."
                 } else {
-                    "Unable to connect to Raspberry Pi (${config.host}:${config.port})."
+                    "Unable to connect to server (${config.host}:${config.port})."
                 }
                 _authSession.update { it.copy(isAuthenticating = false, errorMessage = msg) }
                 recordLocalEvent(EventType.SYSTEM_ERROR, if (isFa) "خطای اتصال ورود" else "Login Connection Failed", msg)
@@ -407,16 +450,22 @@ class SmartHomeRepository(
             return false
         }
 
-        val proof = Pbkdf2Helper.deriveChallengeProof(
-            password = password,
-            saltBase64 = challenge.salt,
-            nonce = challenge.nonce,
-            iterations = challenge.iterations ?: Pbkdf2Helper.DEFAULT_ITERATIONS,
-        )
+        // 600k PBKDF2 iterations take noticeable time: never run them on the main thread.
+        val challengeSalt: String = challenge.salt
+        val challengeNonce: String = challenge.nonce
+        val challengeIterations = challenge.iterations ?: Pbkdf2Helper.LEGACY_ITERATIONS
+        val proof = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveChallengeProof(
+                password = password,
+                saltBase64 = challengeSalt,
+                nonce = challengeNonce,
+                iterations = challengeIterations,
+            )
+        }
 
         val resultDeferred = CompletableDeferred<WsIncomingEnvelope>()
         pendingAuthResult = resultDeferred
-        wsClient.sendAuthProof(username = cleanUser, proof = proof, nonce = challenge.nonce)
+        wsClient.sendAuthProof(username = cleanUser, proof = proof, nonce = challengeNonce)
         val authRes = withTimeoutOrNull(5_000L) { resultDeferred.await() }
         pendingAuthResult = null
 
@@ -489,8 +538,8 @@ class SmartHomeRepository(
         if (channel !in 1..16) return
         if (_authSession.value.isOfflinePreview) {
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
-                "حالت آفلاین فقط نمایشی است؛ فرمانی به رله ارسال نشد."
-            else "Offline preview only; no relay command was sent."
+                "حالت آفلاین فقط نمایشی است؛ فرمانی به کلید ارسال نشد."
+            else "Offline preview only; no key command was sent."
             return
         }
         val current = serverRelayStates.value[channel] ?: ConfirmedRelayState()
@@ -589,7 +638,7 @@ class SmartHomeRepository(
             if (activeChannelCommandIds[channel] == commandId) {
                 restoreChannelsAfterFailure(
                     listOf(channel),
-                    if (isFa) "عدم دریافت پاسخ تایید از سرور رزبری پای." else "Server confirmation timeout."
+                    if (isFa) "عدم دریافت پاسخ تایید از سرور." else "Server confirmation timeout."
                 )
             }
         }
@@ -619,7 +668,7 @@ class SmartHomeRepository(
         scope.launch {
             recordLocalEvent(
                 type = EventType.COMMAND_FAILED,
-                title = if (isFa) "خطای اجرای فرمان رله" else "Relay Command Failed",
+                title = if (isFa) "خطای اجرای فرمان کلید" else "Relay Command Failed",
                 details = reason,
                 channel = channels.firstOrNull(),
                 actor = _authSession.value.username.ifEmpty { null },
@@ -628,7 +677,7 @@ class SmartHomeRepository(
         if (preferences.value.notificationPrefs.failedCommands) {
             notifier.notifyAlert(
                 id = 3000 + (channels.firstOrNull() ?: 0),
-                title = if (isFa) "خطای فرمان رله" else "Relay Command Error",
+                title = if (isFa) "خطای فرمان کلید" else "Relay Command Error",
                 message = reason,
             )
         }
@@ -728,7 +777,7 @@ class SmartHomeRepository(
         }
         recordLocalEvent(
             type = EventType.RELAY_CHANGE,
-            title = if (isFa) "اجرای فرمان گروهی رله‌ها" else "Master Relay Command",
+            title = if (isFa) "اجرای فرمان گروهی کلیدها" else "Master Relay Command",
             details = if (isFa) "تعداد ناموفق: $failedCount" else "Failed: $failedCount",
             actor = _authSession.value.username.ifEmpty { null },
         )
@@ -753,6 +802,7 @@ class SmartHomeRepository(
     }
 
     private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
+        msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
         msg.relays?.let { dtoList ->
             val now = System.currentTimeMillis()
             serverRelayStates.update { map ->
@@ -783,6 +833,8 @@ class SmartHomeRepository(
                 isSynced = true,
                 activeAlerts = msg.active_alerts?.map { it.toDomain() } ?: emptyList(),
                 alertHistory = msg.alert_history?.map { it.toDomain() } ?: emptyList(),
+                armHomeSensorIds = msg.arm_home_sensor_ids.orEmpty(),
+                armAwaySensorIds = msg.arm_away_sensor_ids.orEmpty(),
                 lastUpdatedBy = msg.updated_by,
                 lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
             )
@@ -851,6 +903,8 @@ class SmartHomeRepository(
             isSynced = true,
             activeAlerts = alerts,
             alertHistory = history,
+            armHomeSensorIds = msg.arm_home_sensor_ids ?: _securityStatus.value.armHomeSensorIds,
+            armAwaySensorIds = msg.arm_away_sensor_ids ?: _securityStatus.value.armAwaySensorIds,
             lastUpdatedBy = msg.updated_by,
             lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
         )
@@ -942,6 +996,49 @@ class SmartHomeRepository(
         )
     }
 
+    fun updateActiveRelayCount(count: Int) {
+        val safeCount = count.coerceIn(1, 16)
+        // Built-in example scenes are templates, not persisted user configurations.
+        // They must not block an administrator from reducing the active key count.
+        val hasLocalSceneReferences = scenes.value.any { scene ->
+            !scene.isBuiltIn && scene.relayTargets.keys.any { channel -> channel > safeCount }
+        }
+        val hasLocalScheduleReferences = relaySchedules.value.any { it.channel > safeCount }
+        if (hasLocalSceneReferences || hasLocalScheduleReferences) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "ابتدا کلیدهای بالاتر از تعداد انتخابی را از سناریوها و زمان‌بندی‌ها حذف یا اصلاح کنید."
+            else "First remove or edit scene and schedule references to keys above the selected count."
+            return
+        }
+        if (_authSession.value.role != UserRole.ADMIN || _authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "فقط مدیر سیستم می‌تواند تعداد کلیدها را تغییر دهد."
+            else "Only the administrator can change the active key count."
+            return
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED ||
+            !wsClient.updateActiveRelayCount(safeCount)
+        ) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "برای تغییر تعداد کلیدها باید به سرور متصل باشید."
+            else "Connect to the server to change the active key count."
+        }
+    }
+
+    fun clearEventHistory() {
+        if (_authSession.value.role != UserRole.ADMIN || _authSession.value.isOfflinePreview) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "فقط مدیر سیستم می‌تواند تاریخچه را پاک کند."
+            else "Only the administrator can clear event history."
+            return
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED || !wsClient.clearEventLogs()) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "ارتباط با سرور برقرار نیست؛ تاریخچه پاک نشد."
+            else "Server is disconnected; history was not cleared."
+        }
+    }
+
     fun refreshRelaySchedules() {
         if (!_authSession.value.isOfflinePreview && wsClient.connectionStatus.value == ConnectionStatus.CONNECTED) {
             wsClient.requestRelaySchedules()
@@ -1003,17 +1100,48 @@ class SmartHomeRepository(
     }
 
     suspend fun deleteScene(sceneId: String) {
-        sceneDao.deleteById(sceneId)
-        wsClient.sendSceneDelete(UUID.randomUUID().toString(), sceneId)
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_authSession.value.isOfflinePreview || wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa)
+                "برای حذف سناریو باید به سرور متصل باشید."
+            else "Connect to the server to delete scenes."
+            return
+        }
+
+        val commandId = UUID.randomUUID().toString()
+        val acknowledgement = CompletableDeferred<WsIncomingEnvelope>()
+        pendingSceneDeleteCommands[commandId] = acknowledgement
+        if (!wsClient.sendSceneDelete(commandId, sceneId)) {
+            pendingSceneDeleteCommands.remove(commandId)
+            _operationBannerMessage.value = if (isFa) "ارسال درخواست حذف سناریو ناموفق بود."
+                else "Failed to send scene deletion request."
+            return
+        }
+
+        val response = try {
+            withTimeoutOrNull(5_000L) { acknowledgement.await() }
+        } finally {
+            pendingSceneDeleteCommands.remove(commandId)
+        }
+
+        if (response?.success == true) {
+            sceneDao.deleteById(sceneId)
+            _operationBannerMessage.value = if (isFa) "سناریو با موفقیت حذف شد."
+                else "Scene deleted successfully."
+        } else {
+            _operationBannerMessage.value = response?.error ?: if (isFa)
+                "سرور حذف سناریو را تأیید نکرد؛ فهرست محلی تغییر نکرد."
+            else "The server did not confirm deletion; the local scene list was not changed."
+        }
     }
 
     fun executeScene(scene: SmartScene) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             val err = if (isFa) {
-                "اجرای سناریو نیازمند اتصال به سرور رزبری پای است."
+                "اجرای سناریو نیازمند اتصال به سرور است."
             } else {
-                "Scene execution requires an active Raspberry Pi server connection."
+                "Scene execution requires an active server connection."
             }
             _sceneProgress.value = SceneExecutionProgress(
                 sceneId = scene.id,
@@ -1028,19 +1156,27 @@ class SmartHomeRepository(
             return
         }
 
+        val activeTargets = scene.relayTargets.filterKeys { it in 1..preferences.value.activeRelayCount }
+        val activeDelays = scene.commandDelaysSeconds.filterKeys { it in activeTargets.keys }
+        if (activeTargets.isEmpty()) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "این سناریو هیچ کلید فعالی برای اجرا ندارد."
+            else "This scene has no active keys to execute."
+            return
+        }
         _sceneProgress.value = SceneExecutionProgress(
             sceneId = scene.id,
             sceneName = scene.name,
             isRunning = true,
-            totalCount = scene.relayTargets.size,
+            totalCount = activeTargets.size,
             completedCount = 0,
         )
         wsClient.sendSceneExecute(
             commandId = "scene_${UUID.randomUUID()}",
             sceneId = scene.id,
             sceneName = scene.name,
-            targets = scene.relayTargets,
-            commandDelaysSeconds = scene.commandDelaysSeconds,
+            targets = activeTargets,
+            commandDelaysSeconds = activeDelays,
         )
     }
 
@@ -1048,7 +1184,7 @@ class SmartHomeRepository(
         _sceneProgress.value = null
     }
 
-    fun sendSecurityAction(action: String) {
+    fun sendSecurityAction(action: String, sensorIds: List<String>? = null) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             _operationBannerMessage.value = if (isFa) {
@@ -1058,7 +1194,7 @@ class SmartHomeRepository(
             }
             return
         }
-        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action)
+        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action, sensorIds)
     }
 
     fun refreshUsers() {
@@ -1071,29 +1207,103 @@ class SmartHomeRepository(
             _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
             return
         }
-        val salt = Pbkdf2Helper.generateSaltBase64()
-        val hash = Pbkdf2Helper.deriveHashHex(password, android.util.Base64.decode(salt, android.util.Base64.DEFAULT))
-        wsClient.sendUserCommand(
-            commandId = UUID.randomUUID().toString(),
-            action = "CREATE",
-            username = username.trim(),
-            displayName = displayName.trim(),
-            role = role.key,
-            passwordHash = hash,
-            salt = salt,
-            isActive = true,
-        )
+        scope.launch(Dispatchers.Default) {
+            val salt = Pbkdf2Helper.generateSaltBase64()
+            val hash = Pbkdf2Helper.deriveHashHex(
+                password,
+                android.util.Base64.decode(salt, android.util.Base64.DEFAULT),
+            )
+            wsClient.sendUserCommand(
+                commandId = UUID.randomUUID().toString(),
+                action = "CREATE",
+                username = username.trim(),
+                displayName = displayName.trim(),
+                role = role.key,
+                passwordHash = hash,
+                salt = salt,
+                isActive = true,
+            )
+        }
     }
 
-    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean) {
-        wsClient.sendUserCommand(
-            commandId = UUID.randomUUID().toString(),
-            action = "UPDATE",
-            userId = userId,
-            displayName = displayName.trim(),
-            role = role.key,
-            isActive = isActive,
-        )
+    fun updateUser(userId: String, displayName: String, role: UserRole, isActive: Boolean, newPassword: String = "") {
+        scope.launch(Dispatchers.Default) {
+            val salt = newPassword.takeIf { it.isNotBlank() }?.let { Pbkdf2Helper.generateSaltBase64() }
+            val hash = if (salt != null) {
+                Pbkdf2Helper.deriveHashHex(
+                    newPassword,
+                    android.util.Base64.decode(salt, android.util.Base64.DEFAULT),
+                )
+            } else null
+            wsClient.sendUserCommand(
+                commandId = UUID.randomUUID().toString(),
+                action = "UPDATE",
+                userId = userId,
+                displayName = displayName.trim(),
+                role = role.key,
+                isActive = isActive,
+                passwordHash = hash,
+                salt = salt,
+            )
+        }
+    }
+
+    /** Returns true only when the server confirmed the change. */
+    suspend fun changeOwnPassword(currentPassword: String, newPassword: String): Boolean {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        val username = _authSession.value.username
+        if (_authSession.value.isOfflinePreview || !_authSession.value.isLoggedIn) {
+            _operationBannerMessage.value = if (isFa) "تغییر رمز در حالت پیش‌نمایش امکان‌پذیر نیست." else "Password change is unavailable in preview mode."
+            return false
+        }
+        if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
+            _operationBannerMessage.value = if (isFa) "سرور متصل نیست." else "Server not connected."
+            return false
+        }
+        if (currentPassword.isBlank() || newPassword.length < 8) {
+            _operationBannerMessage.value = if (isFa) "رمز جدید باید حداقل ۸ نویسه داشته باشد." else "New password must be at least 8 characters."
+            return false
+        }
+
+        val challengeDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingAuthChallenge = challengeDeferred
+        wsClient.sendAuthChallengeRequest(username)
+        val challenge = withTimeoutOrNull(8_000L) { challengeDeferred.await() }
+        pendingAuthChallenge = null
+        if (challenge == null || challenge.salt.isNullOrBlank() || challenge.nonce.isNullOrBlank()) {
+            _operationBannerMessage.value = challenge?.error ?: if (isFa) "دریافت اطلاعات تأیید رمز فعلی ناموفق بود." else "Could not obtain current-password challenge."
+            return false
+        }
+
+        val proof = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveChallengeProof(
+                currentPassword,
+                challenge.salt!!,
+                challenge.nonce!!,
+                challenge.iterations ?: Pbkdf2Helper.LEGACY_ITERATIONS,
+            )
+        }
+        val newSalt = Pbkdf2Helper.generateSaltBase64()
+        val newHash = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveHashHex(
+                newPassword,
+                android.util.Base64.decode(newSalt, android.util.Base64.DEFAULT),
+            )
+        }
+        val requestId = UUID.randomUUID().toString()
+        val resultDeferred = CompletableDeferred<WsIncomingEnvelope>()
+        pendingPasswordChangeResult = resultDeferred
+        if (!wsClient.sendPasswordChange(requestId, username, proof, challenge.nonce!!, newHash, newSalt)) {
+            pendingPasswordChangeResult = null
+            _operationBannerMessage.value = if (isFa) "ارسال درخواست تغییر رمز ناموفق بود." else "Could not send password change request."
+            return false
+        }
+        val result = withTimeoutOrNull(8_000L) { resultDeferred.await() }
+        pendingPasswordChangeResult = null
+        if (result == null) {
+            _operationBannerMessage.value = if (isFa) "پاسخ سرور برای تغییر رمز دریافت نشد." else "No response received for password change."
+        }
+        return result?.success == true
     }
 
     fun deleteUser(userId: String) {
@@ -1112,7 +1322,18 @@ class SmartHomeRepository(
         _operationBannerMessage.value = null
     }
 
+    fun connectToServerOnStartup(config: ServerConfig) {
+        if (_authSession.value.isOfflinePreview) return
+        val status = wsClient.connectionStatus.value
+        if (lastRequestedServerConfig == config &&
+            status in setOf(ConnectionStatus.CONNECTING, ConnectionStatus.CONNECTED, ConnectionStatus.RECONNECTING)
+        ) return
+        lastRequestedServerConfig = config
+        wsClient.connect(config, autoReconnect = true)
+    }
+
     suspend fun updateServerConfig(config: ServerConfig, reconnectNow: Boolean) {
+        lastRequestedServerConfig = config
         settingsDataStore.updateServerConfig(config)
         if (reconnectNow) {
             wsClient.connect(config, autoReconnect = true)
@@ -1204,7 +1425,7 @@ class SmartHomeRepository(
             14 -> "چراغ راهرو"
             15 -> "پارکینگ و جک برقی"
             16 -> "قفل هوشمند ورودی"
-            else -> "کانال رله $channel"
+            else -> "کلید $channel"
         }
 
         fun defaultRelayIcon(channel: Int): RelayIconType = when (channel) {

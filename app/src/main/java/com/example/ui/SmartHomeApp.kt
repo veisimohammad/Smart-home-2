@@ -109,6 +109,10 @@ fun SmartHomeApp(
     val preferences by viewModel.preferences.collectAsStateWithLifecycle()
     val bannerMessage by viewModel.operationBannerMessage.collectAsStateWithLifecycle()
 
+    LaunchedEffect(preferences.serverConfig) {
+        viewModel.connectToServerOnStartup(preferences.serverConfig)
+    }
+
     val strings = if (preferences.language == AppLanguage.PERSIAN) PersianStrings else EnglishStrings
     val layoutDirection = if (strings.isRtl) LayoutDirection.Rtl else LayoutDirection.Ltr
 
@@ -132,11 +136,9 @@ fun SmartHomeApp(
                 LoginScreen(
                     authSession = authSession,
                     connectionStatus = connectionStatus,
-                    serverConfig = preferences.serverConfig,
                     lastUsername = preferences.lastUsername,
                     onLogin = viewModel::login,
                     onEnterOfflinePreview = viewModel::enterOfflinePreview,
-                    onSaveServerConfig = { cfg -> viewModel.updateServerConfig(cfg, reconnectNow = true) },
                 )
             } else {
                 val navController = rememberNavController()
@@ -187,7 +189,7 @@ fun SmartHomeApp(
                                         }
                                     },
                                     colors = TopAppBarDefaults.topAppBarColors(
-                                        containerColor = smartColors.secondaryBg,
+                                        containerColor = smartColors.primaryBg,
                                         titleContentColor = smartColors.textPrimary,
                                         navigationIconContentColor = smartColors.primaryAccent,
                                     ),
@@ -199,6 +201,7 @@ fun SmartHomeApp(
                                 NavigationBar(
                                     containerColor = smartColors.secondaryBg,
                                     contentColor = smartColors.textPrimary,
+                                    tonalElevation = 0.dp,
                                 ) {
                                     mainTabs.forEach { tab ->
                                         val selected = currentRoute == tab.route
@@ -218,7 +221,7 @@ fun SmartHomeApp(
                                             colors = NavigationBarItemDefaults.colors(
                                                 selectedIconColor = smartColors.primaryAccent,
                                                 selectedTextColor = smartColors.primaryAccent,
-                                                indicatorColor = smartColors.switchHousing,
+                                                indicatorColor = smartColors.primaryAccent.copy(alpha = 0.18f),
                                                 unselectedIconColor = smartColors.textSecondary,
                                                 unselectedTextColor = smartColors.textSecondary,
                                             ),
@@ -281,6 +284,7 @@ fun SmartHomeApp(
                                             sensors = sensors,
                                             powerTelemetry = powerTelemetry,
                                             onRefresh = viewModel::requestFullRefresh,
+                                            onLogout = viewModel::logout,
                                             onNavigateToRelays = { navController.navigate(Routes.CONTROLS) },
                                             onNavigateToScenes = { navController.navigate(Routes.SCENES) },
                                             onNavigateToSecurity = { navController.navigate(Routes.SECURITY) },
@@ -297,6 +301,7 @@ fun SmartHomeApp(
                                             relaySchedules = relaySchedules,
                                             languageCode = preferences.language.code,
                                             onRefreshSchedules = viewModel::refreshRelaySchedules,
+                                            onNavigateHome = { navController.navigate(Routes.HOME) { popUpTo(Routes.HOME) { inclusive = false }; launchSingleTop = true } },
                                             onSaveSchedule = viewModel::saveRelaySchedule,
                                             onDeleteSchedule = viewModel::deleteRelaySchedule,
                                             onToggleRelay = viewModel::toggleRelay,
@@ -330,10 +335,12 @@ fun SmartHomeApp(
                                         SettingsScreen(
                                             authSession = authSession,
                                             preferences = preferences,
-                                            onSaveServerConfig = viewModel::updateServerConfig,
+                                            onSaveServerConfig = { config, reconnect -> viewModel.updateServerConfig(config, reconnect) },
                                             onLanguageChange = viewModel::updateLanguage,
                                             onThemeChange = viewModel::updateDarkTheme,
                                             onNotificationPrefsChange = viewModel::updateNotificationPrefs,
+                                            onActiveRelayCountChange = viewModel::updateActiveRelayCount,
+                                            onChangePassword = { current, new -> viewModel.changeOwnPassword(current, new) },
                                             onLogout = viewModel::logout,
                                         )
                                     }
@@ -354,10 +361,20 @@ fun SmartHomeApp(
                                         )
                                     }
                                     composable(Routes.LOGS) {
-                                        LogsScreen(
-                                            logs = eventLogs,
-                                            languageCode = preferences.language.code,
-                                        )
+                                        if (authSession.role.key == "admin") {
+                                            LogsScreen(
+                                                logs = eventLogs,
+                                                languageCode = preferences.language.code,
+                                                onClearHistory = viewModel::clearEventHistory,
+                                            )
+                                        } else {
+                                            LaunchedEffect(authSession.role.key) {
+                                                navController.navigate(Routes.HOME) {
+                                                    popUpTo(Routes.HOME) { inclusive = false }
+                                                    launchSingleTop = true
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }

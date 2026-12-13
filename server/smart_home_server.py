@@ -37,6 +37,7 @@ USERS_FILE = DATA_DIR / "users.json"
 SCENES_FILE = DATA_DIR / "scenes.json"
 LOGS_FILE = DATA_DIR / "event_logs.json"
 RELAY_SCHEDULES_FILE = DATA_DIR / "relay_schedules.json"
+SERVER_SETTINGS_FILE = DATA_DIR / "server_settings.json"
 
 # BCM GPIO pin mapping for 16-channel relay board on Raspberry Pi 3 Model B+
 RELAY_GPIO_PINS: Dict[int, int] = {
@@ -51,10 +52,38 @@ if SERVER_MODE not in {"simulation", "hardware"}:
     raise RuntimeError("SMARTHOME_MODE must be 'simulation' or 'hardware'")
 
 
-def pbkdf2_hex(password: str, salt_b64: str, iterations: int = 100_000) -> str:
+PASSWORD_HASH_ITERATIONS = 600_000
+
+
+def pbkdf2_hex(password: str, salt_b64: str, iterations: int = PASSWORD_HASH_ITERATIONS) -> str:
     salt = base64.b64decode(salt_b64)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=32)
     return dk.hex()
+
+
+LEGACY_PASSWORD_ITERATIONS = 100_000
+
+
+def user_iterations(user: Dict[str, Any]) -> int:
+    """Iteration count stored for a user; accounts created before the 600k upgrade have none (100k)."""
+    try:
+        value = int(user.get("password_iterations") or LEGACY_PASSWORD_ITERATIONS)
+    except (TypeError, ValueError):
+        return LEGACY_PASSWORD_ITERATIONS
+    return value if value > 0 else LEGACY_PASSWORD_ITERATIONS
+
+
+def valid_password_material(password_hash: Any, salt_b64: Any) -> bool:
+    if not isinstance(password_hash, str) or len(password_hash) != 64:
+        return False
+    if any(ch not in "0123456789abcdefABCDEF" for ch in password_hash):
+        return False
+    if not isinstance(salt_b64, str):
+        return False
+    try:
+        return len(base64.b64decode(salt_b64, validate=True)) == 16
+    except Exception:
+        return False
 
 
 class HardwareRelayDriver:
@@ -94,6 +123,7 @@ class SmartHomeServerState:
     def __init__(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.driver = HardwareRelayDriver()
+        self.active_relay_count = 16
         self.relays: Dict[int, Dict[str, Any]] = {
             ch: {"channel": ch, "state": "OFF", "updated_at": int(time.time() * 1000)}
             for ch in range(1, 17)
@@ -102,6 +132,8 @@ class SmartHomeServerState:
             "mode": "disarmed",
             "active_alerts": [],
             "alert_history": [],
+            "arm_home_sensor_ids": ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"],
+            "arm_away_sensor_ids": ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"],
             "updated_by": "system",
             "updated_at": int(time.time() * 1000),
         }
@@ -128,6 +160,13 @@ class SmartHomeServerState:
         self.load_persistent_state()
 
     def load_persistent_state(self) -> None:
+        if SERVER_SETTINGS_FILE.exists():
+            try:
+                saved_settings = json.loads(SERVER_SETTINGS_FILE.read_text(encoding="utf-8"))
+                self.active_relay_count = max(1, min(16, int(saved_settings.get("active_relay_count", 16))))
+            except Exception:
+                self.active_relay_count = 16
+
         if STATE_FILE.exists():
             saved = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             for item in saved.get("relays", []):
@@ -138,6 +177,9 @@ class SmartHomeServerState:
                     self.relays[ch] = item
             if "security" in saved:
                 self.security = saved["security"]
+            default_sensor_ids = ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"]
+            self.security.setdefault("arm_home_sensor_ids", default_sensor_ids)
+            self.security.setdefault("arm_away_sensor_ids", default_sensor_ids)
         else:
             self.save_persistent_state()
 
@@ -158,6 +200,7 @@ class SmartHomeServerState:
                     "role": "admin",
                     "salt": admin_salt,
                     "password_hash": pbkdf2_hex(admin_password, admin_salt),
+                    "password_iterations": PASSWORD_HASH_ITERATIONS,
                     "can_control_relays": True,
                     "can_execute_scenes": True,
                     "can_manage_security": True,
@@ -182,6 +225,12 @@ class SmartHomeServerState:
     def save_persistent_state(self) -> None:
         STATE_FILE.write_text(
             json.dumps({"relays": list(self.relays.values()), "security": self.security}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
+
+    def save_server_settings(self) -> None:
+        SERVER_SETTINGS_FILE.write_text(
+            json.dumps({"active_relay_count": self.active_relay_count}, ensure_ascii=False, indent=2),
             encoding="utf-8",
         )
 
@@ -314,7 +363,7 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "salt": user["salt"],
                     "nonce": nonce,
-                    "iterations": 100_000,
+                    "iterations": user_iterations(user),
                 }))
                 continue
 
@@ -349,6 +398,43 @@ async def handle_client(ws: Any) -> None:
                 await ws.send(json.dumps({"type": "error", "error": "احراز هویت الزامی است."}))
                 continue
 
+            if mtype == "password_change":
+                uname = (msg.get("username") or "").strip()
+                user = session.get("user")
+                nonce = session.get("nonce")
+                if not user or uname != user.get("username") or session.get("pending_user") != uname:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "درخواست تغییر رمز معتبر نیست."}))
+                    continue
+                if session.get("pw_failures", 0) >= 5:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "تعداد تلاش‌های ناموفق زیاد است. دوباره وارد شوید."}, ensure_ascii=False))
+                    continue
+                if not nonce or msg.get("nonce") != nonce:
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "اعتبار درخواست تغییر رمز منقضی شده است."}))
+                    continue
+                expected = hashlib.sha256(f"{user['password_hash']}:{nonce}".encode("utf-8")).hexdigest()
+                session["nonce"] = None  # a challenge can be used for one attempt only
+                if not secrets.compare_digest(expected, str(msg.get("proof", ""))):
+                    session["pw_failures"] = session.get("pw_failures", 0) + 1
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "رمز فعلی صحیح نیست."}, ensure_ascii=False))
+                    continue
+                new_hash = msg.get("new_password_hash")
+                new_salt = msg.get("new_salt")
+                if not valid_password_material(new_hash, new_salt):
+                    await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": False, "error": "اطلاعات رمز جدید معتبر نیست."}))
+                    continue
+                user["salt"] = new_salt
+                user["password_hash"] = new_hash.lower()
+                user["password_iterations"] = PASSWORD_HASH_ITERATIONS
+                session["pw_failures"] = 0
+                USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                for client_ws, client_session in list(state.clients.items()):
+                    if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
+                        client_session["authenticated"] = False
+                session["nonce"] = None
+                session["pending_user"] = None
+                await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": True}))
+                continue
+
             actor = session["user"]["username"]
             role = session["user"]["role"]
 
@@ -357,19 +443,22 @@ async def handle_client(ws: Any) -> None:
                     "type": "status_response",
                     "id": msg.get("id"),
                     "relays": list(state.relays.values()),
+                    "active_relay_count": state.active_relay_count,
                     "sensors": state.sensors,
                     "security_mode": state.security["mode"],
                     "active_alerts": state.security["active_alerts"],
                     "alert_history": state.security["alert_history"],
+                    "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                    "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
                     "updated_by": state.security["updated_by"],
                     "updated_at": state.security["updated_at"],
                     "power": state.power,
                     "hardware": {"mode": state.driver.mode, "simulation": state.driver.is_simulation, "gpio_available": GPIO_AVAILABLE},
                     "users": [
-                        {k: v for k, v in u.items() if k not in ("password_hash", "salt")}
+                        {k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")}
                         for u in state.users.values()
                     ] if role == "admin" else None,
-                    "logs": state.logs[:100],
+                    "logs": state.logs[:100] if role == "admin" else [],
                 }, ensure_ascii=False))
 
             elif mtype == "command":
@@ -388,7 +477,7 @@ async def handle_client(ws: Any) -> None:
                         ch = int(msg.get("channel", 0))
                     except (TypeError, ValueError):
                         ch = 0
-                    if not state.driver.apply(ch, turn_on):
+                    if ch not in range(1, state.active_relay_count + 1) or not state.driver.apply(ch, turn_on):
                         await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "success": False, "error": "کانال نامعتبر است یا درایور سخت‌افزار اجرا نکرد."}))
                         continue
                     state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
@@ -396,10 +485,15 @@ async def handle_client(ws: Any) -> None:
                     log = state.append_log("relay_change", f"RELAY_{ch:02d} -> {action}", f"توسط {actor}", actor, ch)
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "state": action, "success": True, "simulated": state.driver.is_simulation, "updated_at": now}))
                     await state.broadcast({"type": "relay_update", "channel": ch, "state": action, "updated_at": now, "simulated": state.driver.is_simulation})
-                    await state.broadcast({"type": "event_log", "log": log})
+                    for client, client_session in list(state.clients.items()):
+                        if client_session.get("authenticated") and (client_session.get("user") or {}).get("role") == "admin":
+                            try:
+                                await client.send(json.dumps({"type": "event_log", "log": log}, ensure_ascii=False))
+                            except Exception:
+                                pass
                 elif device == "relay_all":
                     results = []
-                    for ch in range(1, 17):
+                    for ch in range(1, state.active_relay_count + 1):
                         ok = state.driver.apply(ch, turn_on)
                         if ok:
                             state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
@@ -407,9 +501,70 @@ async def handle_client(ws: Any) -> None:
                     state.save_persistent_state()
                     state.append_log("relay_change", f"فرمان گروهی -> {action}", f"توسط {actor}", actor)
                     await ws.send(json.dumps({"type": "batch_command_ack", "id": msg.get("id"), "results": results}))
-                    await state.broadcast({"type": "status_response", "relays": list(state.relays.values())})
+                    await state.broadcast({"type": "status_response", "relays": list(state.relays.values()), "active_relay_count": state.active_relay_count})
                 else:
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "success": False, "error": "نوع دستگاه نامعتبر است."}))
+
+            elif mtype == "logs_clear":
+                if role != "admin":
+                    await ws.send(json.dumps({
+                        "type": "logs_clear_ack",
+                        "id": msg.get("id"),
+                        "success": False,
+                        "error": "فقط مدیر سیستم مجاز به پاک‌سازی تاریخچه است.",
+                    }, ensure_ascii=False))
+                    continue
+                state.logs.clear()
+                LOGS_FILE.write_text("[]", encoding="utf-8")
+                await ws.send(json.dumps({
+                    "type": "logs_clear_ack",
+                    "id": msg.get("id"),
+                    "success": True,
+                }, ensure_ascii=False))
+
+            elif mtype == "relay_config_update":
+                if role != "admin":
+                    await ws.send(json.dumps({
+                        "type": "relay_config_ack", "id": msg.get("id"), "success": False,
+                        "error": "فقط مدیر سیستم مجاز به تغییر تعداد کلیدها است.",
+                    }, ensure_ascii=False))
+                    continue
+                try:
+                    requested_count = int(msg.get("active_relay_count"))
+                except (TypeError, ValueError):
+                    requested_count = 0
+                if requested_count not in range(1, 17):
+                    await ws.send(json.dumps({
+                        "type": "relay_config_ack", "id": msg.get("id"), "success": False,
+                        "error": "تعداد کلیدهای فعال باید بین ۱ تا ۱۶ باشد.",
+                    }, ensure_ascii=False))
+                    continue
+                used_schedules = [
+                    item for item in state.relay_schedules.values()
+                    if int(item.get("channel", 0)) > requested_count
+                ]
+                used_scenes = [
+                    item for item in state.scenes.values()
+                    if any(int(channel) > requested_count for channel in (item.get("targets") or {}).keys())
+                ]
+                if used_schedules or used_scenes:
+                    await ws.send(json.dumps({
+                        "type": "relay_config_ack", "id": msg.get("id"), "success": False,
+                        "active_relay_count": state.active_relay_count,
+                        "error": "تغییر تعداد باعث غیرفعال‌شدن کلیدهای استفاده‌شده در سناریو یا زمان‌بندی می‌شود. ابتدا آن سناریوها و زمان‌بندی‌ها را ویرایش کنید.",
+                    }, ensure_ascii=False))
+                    continue
+                state.active_relay_count = requested_count
+                state.save_server_settings()
+                await ws.send(json.dumps({
+                    "type": "relay_config_ack", "id": msg.get("id"), "success": True,
+                    "active_relay_count": state.active_relay_count,
+                }, ensure_ascii=False))
+                await state.broadcast({
+                    "type": "status_response",
+                    "active_relay_count": state.active_relay_count,
+                    "relays": list(state.relays.values()),
+                })
 
             elif mtype == "relay_schedule_list":
                 await ws.send(json.dumps({
@@ -441,7 +596,7 @@ async def handle_client(ws: Any) -> None:
                     ZoneInfo(timezone_id)
                 except Exception:
                     timezone_id = ""
-                if not schedule_id or channel not in range(1, 17) or action not in {"ON", "OFF"} or not clock or not valid_days or not days or not timezone_id:
+                if not schedule_id or channel not in range(1, state.active_relay_count + 1) or action not in {"ON", "OFF"} or not clock or not valid_days or not days or not timezone_id:
                     await ws.send(json.dumps({"type": "relay_schedule_ack", "id": msg.get("id"), "success": False, "error": "اطلاعات زمان‌بندی نامعتبر است؛ کانال، فرمان، ساعت و روزها را بررسی کنید."}))
                     continue
                 previous = state.relay_schedules.get(schedule_id, {})
@@ -486,7 +641,7 @@ async def handle_client(ws: Any) -> None:
                         valid = False
                         break
                     act = str(act_raw).upper()
-                    if ch not in range(1, 17) or act not in {"ON", "OFF", "TRUE", "FALSE"}:
+                    if ch not in range(1, state.active_relay_count + 1) or act not in {"ON", "OFF", "TRUE", "FALSE"}:
                         valid = False
                         break
                     normalized[str(ch)] = "ON" if act in {"ON", "TRUE"} else "OFF"
@@ -506,7 +661,7 @@ async def handle_client(ws: Any) -> None:
                     except (TypeError, ValueError):
                         delays_valid = False
                         break
-                    if delay_channel not in range(1, 17) or delay_seconds < 0 or delay_seconds > 86400:
+                    if delay_channel not in range(1, state.active_relay_count + 1) or delay_seconds < 0 or delay_seconds > 86400:
                         delays_valid = False
                         break
                     delays[str(delay_channel)] = delay_seconds
@@ -552,7 +707,7 @@ async def handle_client(ws: Any) -> None:
                 await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": True, "scene_id": scene_id}))
 
             elif mtype == "scene_delete":
-                if not session["user"].get("can_execute_scenes", False):
+                if session["user"].get("role") != "admin" and not session["user"].get("can_execute_scenes", False):
                     await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
                     continue
                 scene_id = str(msg.get("scene_id") or "").strip()
@@ -573,7 +728,7 @@ async def handle_client(ws: Any) -> None:
                     try: ch = int(raw_ch)
                     except (TypeError, ValueError): continue
                     act = str(raw_act).upper()
-                    if ch in range(1, 17) and act in {"ON", "OFF", "TRUE", "FALSE"}:
+                    if ch in range(1, state.active_relay_count + 1) and act in {"ON", "OFF", "TRUE", "FALSE"}:
                         validated[ch] = act in {"ON", "TRUE"}
                 delays_raw = msg.get("command_delays_seconds") or {}
                 delays: Dict[int, int] = {}
@@ -604,20 +759,39 @@ async def handle_client(ws: Any) -> None:
                     continue
                 act = (msg.get("action") or "").upper()
                 now = int(time.time() * 1000)
-                if act == "ARM_HOME":
-                    state.security["mode"] = "armed_home"
-                elif act == "ARM_AWAY":
-                    state.security["mode"] = "armed_away"
+                if act in {"ARM_HOME", "ARM_AWAY"}:
+                    requested_sensor_ids = msg.get("sensor_ids")
+                    known_sensor_ids = {sensor["id"] for sensor in state.sensors}
+                    selected_sensor_ids = sorted({
+                        str(sensor_id) for sensor_id in (requested_sensor_ids or [])
+                        if str(sensor_id) in known_sensor_ids
+                    }) if isinstance(requested_sensor_ids, list) else []
+                    if not selected_sensor_ids:
+                        await ws.send(json.dumps({
+                            "type": "security_update",
+                            "security_mode": state.security["mode"],
+                            "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                            "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
+                            "error": "برای مسلح‌سازی، دست‌کم یک حسگر معتبر انتخاب کنید.",
+                        }, ensure_ascii=False))
+                        continue
+                    if act == "ARM_HOME":
+                        state.security["arm_home_sensor_ids"] = selected_sensor_ids
+                        state.security["mode"] = "armed_home"
+                    else:
+                        state.security["arm_away_sensor_ids"] = selected_sensor_ids
+                        state.security["mode"] = "armed_away"
                 elif act == "DISARM":
                     state.security["mode"] = "disarmed"
                 elif act == "ACK_ALARM":
-                    for a in state.security["active_alerts"]:
-                        a["acknowledged"] = True
-                        a["acknowledged_by"] = actor
-                        state.security["alert_history"].insert(0, a)
-                    state.security["active_alerts"] = []
-                    if state.security["mode"] == "alarm_triggered":
-                        state.security["mode"] = "disarmed"
+                    # Acknowledgement is audit-only. Do not clear active alerts or disarm.
+                    known_history_ids = {str(item.get("id")) for item in state.security["alert_history"]}
+                    for alert in state.security["active_alerts"]:
+                        alert["acknowledged"] = True
+                        alert["acknowledged_by"] = actor
+                        if str(alert.get("id")) not in known_history_ids:
+                            state.security["alert_history"].insert(0, dict(alert))
+                            known_history_ids.add(str(alert.get("id")))
                 state.security["updated_by"] = actor
                 state.security["updated_at"] = now
                 state.save_persistent_state()
@@ -627,6 +801,8 @@ async def handle_client(ws: Any) -> None:
                     "security_mode": state.security["mode"],
                     "active_alerts": state.security["active_alerts"],
                     "alert_history": state.security["alert_history"],
+                    "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                    "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
                     "updated_by": actor,
                     "updated_at": now,
                 })
@@ -638,6 +814,9 @@ async def handle_client(ws: Any) -> None:
                 act = (msg.get("action") or "").upper()
                 if act == "CREATE":
                     uname = (msg.get("username") or "").strip()
+                    if not valid_password_material(msg.get("password_hash"), msg.get("salt")) or msg.get("role", "user") not in ("admin", "user", "guest"):
+                        await ws.send(json.dumps({"type": "users_list", "error": "اطلاعات کاربر یا رمز عبور معتبر نیست."}, ensure_ascii=False))
+                        continue
                     if uname and uname not in state.users:
                         u_role = msg.get("role", "user")
                         state.users[uname] = {
@@ -646,7 +825,8 @@ async def handle_client(ws: Any) -> None:
                             "display_name": msg.get("display_name") or uname,
                             "role": u_role,
                             "salt": msg.get("salt"),
-                            "password_hash": msg.get("password_hash"),
+                            "password_hash": str(msg.get("password_hash")).lower(),
+                            "password_iterations": PASSWORD_HASH_ITERATIONS,
                             "can_control_relays": True,
                             "can_execute_scenes": u_role != "guest",
                             "can_manage_security": u_role == "admin",
@@ -657,6 +837,18 @@ async def handle_client(ws: Any) -> None:
                         USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 elif act == "UPDATE":
                     uid = msg.get("user_id")
+                    wants_password = msg.get("password_hash") is not None or msg.get("salt") is not None
+                    if wants_password:
+                        target = next((x for x in state.users.values() if x["id"] == uid), None)
+                        if target is not None and target is session["user"]:
+                            pw_error = "برای تغییر رمز خودتان از تنظیمات و با وارد کردن رمز فعلی استفاده کنید."
+                        elif not valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                            pw_error = "اطلاعات رمز جدید معتبر نیست."
+                        else:
+                            pw_error = None
+                        if pw_error:
+                            await ws.send(json.dumps({"type": "users_list", "error": pw_error}, ensure_ascii=False))
+                            continue
                     for u in state.users.values():
                         if u["id"] == uid:
                             if msg.get("display_name"):
@@ -667,6 +859,13 @@ async def handle_client(ws: Any) -> None:
                                 u["can_manage_users"] = u["role"] == "admin"
                             if msg.get("is_active") is not None:
                                 u["is_active"] = bool(msg["is_active"])
+                            if wants_password:
+                                u["password_hash"] = msg["password_hash"].lower()
+                                u["salt"] = msg["salt"]
+                                u["password_iterations"] = PASSWORD_HASH_ITERATIONS
+                                for client_ws, client_session in list(state.clients.items()):
+                                    if client_ws is not ws and (client_session.get("user") or {}).get("id") == u.get("id"):
+                                        client_session["authenticated"] = False
                             break
                     USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 elif act == "DELETE":
@@ -677,7 +876,7 @@ async def handle_client(ws: Any) -> None:
                         USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 await ws.send(json.dumps({
                     "type": "users_list",
-                    "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt")} for u in state.users.values()],
+                    "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")} for u in state.users.values()],
                 }, ensure_ascii=False))
 
     finally:
@@ -707,7 +906,7 @@ async def relay_schedule_loop() -> None:
                     continue
                 channel = int(schedule.get("channel", 0))
                 action = str(schedule.get("action", "")).upper()
-                if channel not in range(1, 17) or action not in {"ON", "OFF"}:
+                if channel not in range(1, state.active_relay_count + 1) or action not in {"ON", "OFF"}:
                     continue
                 success = state.driver.apply(channel, action == "ON")
                 if success:
@@ -751,7 +950,7 @@ async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
             action = str(raw_action).upper()
         except (TypeError, ValueError):
             continue
-        if channel in range(1, 17) and action in {"ON", "OFF"}:
+        if channel in range(1, state.active_relay_count + 1) and action in {"ON", "OFF"}:
             normalized[channel] = action == "ON"
     ordered = sorted(
         normalized.items(),
@@ -848,7 +1047,7 @@ async def main() -> None:
         ssl_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         ssl_ctx.load_cert_chain(certfile=cert_file, keyfile=key_file)
 
-    print(f"SMART HOME Raspberry Pi WebSocket Server listening on {host}:{port}/ws (GPIO={GPIO_AVAILABLE})")
+    print(f"SMART HOME WebSocket Server listening on {host}:{port}/ws (GPIO={GPIO_AVAILABLE})")
     async with websockets.serve(handle_client, host, port, ssl=ssl_ctx):
         scheduler_tasks = [
             asyncio.create_task(relay_schedule_loop()),

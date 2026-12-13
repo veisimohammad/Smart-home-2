@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Group
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Logout
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
@@ -73,6 +74,7 @@ fun DashboardScreen(
     sensors: List<SensorDevice>,
     powerTelemetry: PowerTelemetry,
     onRefresh: () -> Unit,
+    onLogout: () -> Unit,
     onNavigateToRelays: () -> Unit,
     onNavigateToScenes: () -> Unit,
     onNavigateToSecurity: () -> Unit,
@@ -102,8 +104,8 @@ fun DashboardScreen(
         modifier = Modifier
             .fillMaxSize()
             .testTag("dashboard_screen"),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        contentPadding = PaddingValues(18.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (authSession.isOfflinePreview) {
             item { OfflinePreviewBanner() }
@@ -115,33 +117,14 @@ fun DashboardScreen(
                 cornerRadius = 24.dp,
                 accentGlow = smartColors.primaryAccent,
             ) {
+                // Row 1: status on one side, actions on the other, so they never squeeze the texts.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = buildingName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = smartColors.primaryAccent,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${strings.welcomeBack} ${authSession.displayName}",
-                            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
-                            color = smartColors.textPrimary,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = PersianCalendarUtil.formatDateTime(currentTimeMillis, languageCode),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = smartColors.textSecondary,
-                        )
-                    }
-
+                    ConnectionStatusPill(status = connectionStatus)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ConnectionStatusPill(status = connectionStatus)
                         IconButton(
                             onClick = onRefresh,
                             modifier = Modifier.minimumInteractiveComponentSize(),
@@ -152,22 +135,59 @@ fun DashboardScreen(
                                 tint = smartColors.primaryAccent,
                             )
                         }
+                        IconButton(
+                            onClick = onLogout,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("dashboard_disconnect"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Logout,
+                                contentDescription = strings.logoutButton,
+                                tint = smartColors.error,
+                            )
+                        }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Rows 2-4 use the whole card width, one line each.
+                Text(
+                    text = buildingName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = smartColors.primaryAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${strings.welcomeBack} ${authSession.displayName}",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = PersianCalendarUtil.formatDateTime(currentTimeMillis, languageCode),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = smartColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
         // Primary Metrics Grid (2x2)
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     DashboardStatCard(
                         title = strings.activeRelays,
                         value = if (languageCode == "fa") PersianCalendarUtil.toPersianDigits(activeRelayCount) else activeRelayCount.toString(),
-                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else "۱۶ کانال کنترل مستقل",
+                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else "کلیدهای مستقل",
                         icon = Icons.Rounded.ToggleOn,
                         accent = smartColors.onState,
                         modifier = Modifier.weight(1f),
@@ -186,7 +206,7 @@ fun DashboardScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     val securityLabel = when {
                         !securityStatus.isSynced -> strings.stateUnknown
@@ -300,6 +320,7 @@ fun DashboardScreen(
             }
         }
 
+        if (authSession.role.key == "admin") {
         // Quick Access Hub
         item {
             Text(
@@ -311,10 +332,10 @@ fun DashboardScreen(
         }
 
         item {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     QuickActionTile(
                         title = strings.relaysTitle,
@@ -338,7 +359,7 @@ fun DashboardScreen(
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     QuickActionTile(
                         title = strings.sensorsOverview,
@@ -371,6 +392,7 @@ fun DashboardScreen(
                 )
             }
         }
+        }
     }
 }
 
@@ -387,43 +409,42 @@ private fun DashboardStatCard(
     val smartColors = LocalSmartHomeColors.current
     GlassmorphicCard(
         modifier = modifier
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable(onClick = onClick),
-        accentGlow = accent,
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = accent.copy(alpha = 0.14f),
+            modifier = Modifier.size(40.dp),
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelMedium,
-                color = smartColors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = accent,
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.padding(9.dp),
             )
         }
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(14.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+            style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
             color = smartColors.textPrimary,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(2.dp))
         Text(
+            text = title,
+            style = MaterialTheme.typography.labelMedium,
+            color = smartColors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = accent.copy(alpha = 0.9f),
+            color = accent.copy(alpha = 0.95f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -442,20 +463,26 @@ private fun QuickActionTile(
     GlassmorphicCard(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick),
-        cornerRadius = 18.dp,
+        cornerRadius = 22.dp,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accent,
-                modifier = Modifier.size(22.dp),
-            )
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = accent.copy(alpha = 0.14f),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.padding(8.dp),
+                )
+            }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
