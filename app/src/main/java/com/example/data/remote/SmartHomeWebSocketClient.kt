@@ -299,6 +299,7 @@ class SmartHomeWebSocketClient(
                             enabled = it.enabled,
                             start_date = it.startDate,
                             start_time = it.startTime,
+                            end_time = it.endTime,
                             end_date = it.endDate,
                             days = it.days,
                             timezone_id = it.timezoneId,
