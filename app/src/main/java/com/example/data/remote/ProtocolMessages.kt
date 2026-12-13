@@ -62,6 +62,12 @@ data class WsSceneScheduleConfig(
 )
 
 @JsonClass(generateAdapter = true)
+data class WsSceneScheduleStateDto(
+    val scene_id: String,
+    val enabled: Boolean = false,
+)
+
+@JsonClass(generateAdapter = true)
 data class WsSceneUpsert(
     val type: String = "scene_upsert",
     val id: String,
@@ -263,6 +269,7 @@ data class WsIncomingEnvelope(
     val results: List<WsBatchChannelResult>? = null,
     // Scene
     val scene_id: String? = null,
+    val scene_schedules: List<WsSceneScheduleStateDto>? = null,
     val scene_name: String? = null,
     val completed: Int? = null,
     val total: Int? = null,
