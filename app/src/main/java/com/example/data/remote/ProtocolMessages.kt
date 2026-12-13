@@ -55,6 +55,7 @@ data class WsSceneScheduleConfig(
     val enabled: Boolean = false,
     val start_date: String = "",
     val start_time: String = "",
+    val end_time: String = "23:59",
     val end_date: String = "",
     val days: List<Int> = emptyList(),
     val timezone_id: String = "UTC",
