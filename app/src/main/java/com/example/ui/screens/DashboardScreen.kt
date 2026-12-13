@@ -117,42 +117,14 @@ fun DashboardScreen(
                 cornerRadius = 24.dp,
                 accentGlow = smartColors.primaryAccent,
             ) {
+                // Row 1: status on one side, actions on the other, so they never squeeze the texts.
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = buildingName,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = smartColors.primaryAccent,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "${strings.welcomeBack} ${authSession.displayName}",
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                            color = smartColors.textPrimary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Text(
-                            text = PersianCalendarUtil.formatDateTime(currentTimeMillis, languageCode),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = smartColors.textSecondary,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
+                    ConnectionStatusPill(status = connectionStatus)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        ConnectionStatusPill(status = connectionStatus)
                         IconButton(
                             onClick = onRefresh,
                             modifier = Modifier.minimumInteractiveComponentSize(),
@@ -175,6 +147,33 @@ fun DashboardScreen(
                         }
                     }
                 }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                // Rows 2-4 use the whole card width, one line each.
+                Text(
+                    text = buildingName,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = smartColors.primaryAccent,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = "${strings.welcomeBack} ${authSession.displayName}",
+                    style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
+                    color = smartColors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = PersianCalendarUtil.formatDateTime(currentTimeMillis, languageCode),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = smartColors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
 
