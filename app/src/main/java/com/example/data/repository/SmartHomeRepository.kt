@@ -450,16 +450,22 @@ class SmartHomeRepository(
             return false
         }
 
-        val proof = Pbkdf2Helper.deriveChallengeProof(
-            password = password,
-            saltBase64 = challenge.salt,
-            nonce = challenge.nonce,
-            iterations = challenge.iterations ?: Pbkdf2Helper.DEFAULT_ITERATIONS,
-        )
+        // PBKDF2 is intentionally computed off the main thread.
+        val challengeSalt = challenge.salt
+        val challengeNonce = challenge.nonce
+        val challengeIterations = challenge.iterations ?: Pbkdf2Helper.LEGACY_ITERATIONS
+        val proof = withContext(Dispatchers.Default) {
+            Pbkdf2Helper.deriveChallengeProof(
+                password = password,
+                saltBase64 = challengeSalt,
+                nonce = challengeNonce,
+                iterations = challengeIterations,
+            )
+        }
 
         val resultDeferred = CompletableDeferred<WsIncomingEnvelope>()
         pendingAuthResult = resultDeferred
-        wsClient.sendAuthProof(username = cleanUser, proof = proof, nonce = challenge.nonce)
+        wsClient.sendAuthProof(username = cleanUser, proof = proof, nonce = challengeNonce)
         val authRes = withTimeoutOrNull(5_000L) { resultDeferred.await() }
         pendingAuthResult = null
 
