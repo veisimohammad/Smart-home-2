@@ -1042,6 +1042,18 @@ async def scene_schedule_loop() -> None:
                     schedule["enabled"] = False
                     changed = True
                     continue
+                # On the final scheduled date, turn the schedule off as soon as
+                # its daily end time is reached. The end time never changes relays.
+                if today == end_date and clock >= end_time:
+                    schedule["enabled"] = False
+                    changed = True
+                    scene_id = str(scene.get("scene_id") or scene.get("id") or "")
+                    await state.broadcast({
+                        "type": "scene_schedule_disabled",
+                        "scene_id": scene_id,
+                        "reason": "end_time",
+                    })
+                    continue
                 if today < start_date or weekday not in schedule.get("days", []):
                     continue
                 # The scene runs once at start_time only. end_time is an upper
