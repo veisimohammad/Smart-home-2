@@ -689,7 +689,10 @@ async def handle_client(ws: Any) -> None:
                     "end_time": str(schedule_raw.get("end_time") or "23:59"),
                     "end_date": str(schedule_raw.get("end_date") or ""),
                     "days": schedule_raw.get("days") or [],
-                    "timezone_id": str(schedule_raw.get("timezone_id") or "UTC"),
+                    # Use the Pi local timezone when the app sends no timezone or its legacy UTC default.
+                    "timezone_id": (str(schedule_raw.get("timezone_id") or os.environ.get("TZ") or "Asia/Tehran")
+                                    if str(schedule_raw.get("timezone_id") or "UTC") != "UTC"
+                                    else str(os.environ.get("TZ") or "Asia/Tehran")),
                     "last_run_key": state.scenes.get(scene_id, {}).get("schedule", {}).get("last_run_key"),
                 }
                 if schedule["enabled"]:
@@ -1018,57 +1021,87 @@ async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
 
 
 async def scene_schedule_loop() -> None:
-    """Execute saved scene schedules on the Pi, even when no phone is connected."""
+    """Execute saved scene schedules using the Pi local timezone by default."""
     while True:
         try:
             changed = False
+            disabled_events: List[Dict[str, str]] = []
             for scene in list(state.scenes.values()):
                 schedule = scene.get("schedule") or {}
                 if not schedule.get("enabled", False):
                     continue
+
+                scene_id = str(scene.get("scene_id") or scene.get("id") or "")
                 try:
-                    zone = ZoneInfo(schedule.get("timezone_id") or "UTC")
+                    configured_timezone = str(schedule.get("timezone_id") or "").strip()
+                    # The Android client historically supplied UTC as its default.
+                    # For this installation, use the Pi's configured local timezone instead.
+                    timezone_name = (
+                        configured_timezone
+                        if configured_timezone and configured_timezone != "UTC"
+                        else str(os.environ.get("TZ") or "Asia/Tehran")
+                    )
+                    zone = ZoneInfo(timezone_name)
                     now = datetime.now(zone)
                     today = now.date()
                     clock = now.strftime("%H:%M")
                     weekday = now.weekday()
                     date_key = today.isoformat()
+
                     start_date = datetime.strptime(schedule.get("start_date", ""), "%Y-%m-%d").date()
                     end_date = datetime.strptime(schedule.get("end_date", ""), "%Y-%m-%d").date()
-                    start_time = schedule.get("start_time", "")
-                    end_time = schedule.get("end_time") or "23:59"
+                    start_time = str(schedule.get("start_time") or "")
+                    end_time = str(schedule.get("end_time") or "23:59")
                     datetime.strptime(start_time, "%H:%M")
                     datetime.strptime(end_time, "%H:%M")
                     if end_time <= start_time:
                         raise ValueError("invalid scene schedule time window")
-                except Exception:
+                    days = schedule.get("days")
+                    if not isinstance(days, list) or not days or any(
+                        not isinstance(day, int) or day < 0 or day > 6 for day in days
+                    ):
+                        raise ValueError("invalid scene schedule weekdays")
+                except Exception as exc:
                     schedule["enabled"] = False
                     changed = True
+                    disabled_events.append({
+                        "type": "scene_schedule_disabled",
+                        "scene_id": scene_id,
+                        "reason": "invalid_schedule",
+                    })
+                    print(f"Disabled invalid scene schedule {scene_id}: {exc}")
                     continue
+
                 if today > end_date:
                     schedule["enabled"] = False
                     changed = True
+                    disabled_events.append({
+                        "type": "scene_schedule_disabled",
+                        "scene_id": scene_id,
+                        "reason": "end_date",
+                    })
                     continue
-                # On the final scheduled date, turn the schedule off as soon as
-                # its daily end time is reached. The end time never changes relays.
+
+                # Disable at the configured end time on the final scheduled date.
+                # This only disables the schedule; it never changes relay states.
                 if today == end_date and clock >= end_time:
                     schedule["enabled"] = False
                     changed = True
-                    scene_id = str(scene.get("scene_id") or scene.get("id") or "")
-                    await state.broadcast({
+                    disabled_events.append({
                         "type": "scene_schedule_disabled",
                         "scene_id": scene_id,
                         "reason": "end_time",
                     })
                     continue
-                if today < start_date or weekday not in schedule.get("days", []):
+
+                if today < start_date or weekday not in days:
                     continue
+
                 # The scene runs once at start_time only. end_time is an upper
                 # boundary for the permitted daily window; it never triggers OFF.
-                if not (start_time <= clock < end_time):
+                if not (start_time <= clock < end_time) or clock != start_time:
                     continue
-                if clock != start_time:
-                    continue
+
                 scene_targets = scene.get("targets") or {}
                 has_active_target = False
                 if isinstance(scene_targets, dict):
@@ -1084,14 +1117,19 @@ async def scene_schedule_loop() -> None:
                     # Do not consume this schedule occurrence when all saved targets
                     # are temporarily outside the active relay configuration.
                     continue
+
                 run_key = f"{date_key}T{clock}"
                 if schedule.get("last_run_key") == run_key:
                     continue
                 schedule["last_run_key"] = run_key
                 changed = True
                 asyncio.create_task(execute_scheduled_scene(dict(scene), run_key))
+
+            # Persist the disabled state before notifying connected clients.
             if changed:
                 state.save_scenes()
+            for event in disabled_events:
+                await state.broadcast(event)
         except Exception as exc:
             print(f"Scene scheduler error: {exc}")
         await asyncio.sleep(5)
