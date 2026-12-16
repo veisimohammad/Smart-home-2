@@ -258,6 +258,12 @@ class SmartHomeRepository(
             val isFa = preferences.value.language == AppLanguage.PERSIAN
 
             when {
+                status == ConnectionStatus.ERROR && _authSession.value.isLoggedIn && !_authSession.value.isOfflinePreview -> {
+                    expireAuthenticatedSession(
+                        if (isFa) "نشست ورود معتبر نیست؛ لطفاً دوباره وارد شوید."
+                        else "Your authenticated session is no longer valid. Please sign in again."
+                    )
+                }
                 status == ConnectionStatus.CONNECTED &&
                     (previousConnStatus == ConnectionStatus.RECONNECTING || previousConnStatus == ConnectionStatus.ERROR) -> {
                     recordLocalEvent(
@@ -306,6 +312,32 @@ class SmartHomeRepository(
             when (msg.type) {
                 "auth_challenge" -> pendingAuthChallenge?.complete(msg)
                 "auth_result" -> pendingAuthResult?.complete(msg)
+                "auth_resume_result" -> {
+                    if (msg.success == true) {
+                        val role = UserRole.fromKey(msg.role ?: _authSession.value.role.key)
+                        _authSession.update { current ->
+                            if (current.isLoggedIn) current.copy(
+                                username = msg.username ?: current.username,
+                                displayName = msg.display_name ?: current.displayName,
+                                role = role,
+                                canManageSecurity = msg.can_manage_security ?: (role == UserRole.ADMIN),
+                                canManageUsers = msg.can_manage_users ?: (role == UserRole.ADMIN),
+                                errorMessage = null,
+                            ) else current
+                        }
+                    } else {
+                        expireAuthenticatedSession(
+                            msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                                "نشست منقضی شده است؛ دوباره وارد شوید."
+                            else "Session expired; please sign in again."
+                        )
+                    }
+                }
+                "auth_required" -> expireAuthenticatedSession(
+                    msg.error ?: if (preferences.value.language == AppLanguage.PERSIAN)
+                        "دسترسی این حساب تغییر کرده است؛ دوباره وارد شوید."
+                    else "This account's access changed; please sign in again."
+                )
                 "password_change_result" -> {
                     msg.id?.let { pendingPasswordChangeResult?.complete(msg) }
                     _operationBannerMessage.value = if (msg.success == true) {
@@ -419,6 +451,29 @@ class SmartHomeRepository(
                 }
             }
         }
+    }
+
+    private fun expireAuthenticatedSession(message: String) {
+        if (!_authSession.value.isLoggedIn || _authSession.value.isOfflinePreview) return
+        wsClient.disconnect()
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = null
+        pendingCommandTimeouts.values.forEach { it.cancel() }
+        pendingCommandTimeouts.clear()
+        activeChannelCommandIds.clear()
+        serverRelayStates.update { map ->
+            map.mapValues { (_, state) ->
+                state.copy(isPending = false, pendingTargetState = null, isSynced = false)
+            }
+        }
+        _sensors.value = emptyList()
+        _securityStatus.value = SecurityStatus()
+        _powerTelemetry.value = PowerTelemetry()
+        _users.value = emptyList()
+        _relaySchedules.value = emptyList()
+        _sceneProgress.value = null
+        _authSession.value = AuthSession(errorMessage = message)
+        _operationBannerMessage.value = message
     }
 
     private suspend fun applySceneScheduleEnabled(sceneId: String, enabled: Boolean) {
