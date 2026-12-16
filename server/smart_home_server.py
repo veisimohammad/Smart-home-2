@@ -572,12 +572,27 @@ async def handle_client(ws: Any) -> None:
                 user["password_iterations"] = PASSWORD_HASH_ITERATIONS
                 session["pw_failures"] = 0
                 USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                revoke_session_tokens(str(user.get("id")))
                 for client_ws, client_session in list(state.clients.items()):
                     if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
                         client_session["authenticated"] = False
+                        client_session["user"] = None
+                        client_session["token_hash"] = None
+                        with contextlib.suppress(Exception):
+                            await client_ws.send(json.dumps({
+                                "type": "auth_required",
+                                "error": "رمز عبور حساب تغییر کرده است؛ دوباره وارد شوید.",
+                            }, ensure_ascii=False))
                 session["nonce"] = None
                 session["pending_user"] = None
-                await ws.send(json.dumps({"type": "password_change_result", "id": msg.get("id"), "success": True}))
+                session["pending_valid"] = False
+                session_token = issue_session_token(user, session)
+                await ws.send(json.dumps({
+                    "type": "password_change_result",
+                    "id": msg.get("id"),
+                    "success": True,
+                    "session_token": session_token,
+                }, ensure_ascii=False))
                 continue
 
             actor = session["user"]["username"]
