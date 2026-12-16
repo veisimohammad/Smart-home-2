@@ -107,8 +107,10 @@ fun RelaysControlScreen(
     ) {
         val columns = when {
             maxWidth >= 900.dp -> 4
+            maxWidth >= 900.dp -> 4
             maxWidth >= 600.dp -> 3
-            else -> 2
+            maxWidth >= 360.dp -> 2
+            else -> 1
         }
 
         LazyVerticalGrid(

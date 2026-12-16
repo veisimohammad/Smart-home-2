@@ -8,6 +8,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import com.example.R
 
+// Only a regular IranSans font file is shipped; Compose synthesizes heavier weights.
+// Add explicit Bold/SemiBold entries only when the corresponding licensed font files exist.
 val IranSansFontFamily = FontFamily(
     Font(R.font.iransans, FontWeight.Normal),
 )
