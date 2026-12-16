@@ -403,7 +403,14 @@ async def execute_scene_for_client(
 
 
 async def handle_client(ws: Any) -> None:
-    session: Dict[str, Any] = {"authenticated": False, "nonce": None, "pending_user": None, "user": None}
+    session: Dict[str, Any] = {
+        "authenticated": False,
+        "nonce": None,
+        "pending_user": None,
+        "pending_valid": False,
+        "user": None,
+        "token_hash": None,
+    }
     state.clients[ws] = session
     try:
         async for raw in ws:
@@ -414,53 +421,126 @@ async def handle_client(ws: Any) -> None:
                 await ws.send(json.dumps({"type": "pong", "id": msg.get("id")}))
                 continue
 
-            if mtype == "auth_challenge_request":
-                uname = (msg.get("username") or "").strip()
-                user = state.users.get(uname)
-                if not user or not user.get("is_active", True):
-                    await ws.send(json.dumps({"type": "auth_challenge", "id": msg.get("id"), "error": "کاربر یافت نشد یا غیرفعال است."}))
-                    continue
-                nonce = secrets.token_hex(16)
-                session["nonce"] = nonce
-                session["pending_user"] = uname
-                await ws.send(json.dumps({
-                    "type": "auth_challenge",
-                    "id": msg.get("id"),
-                    "salt": user["salt"],
-                    "nonce": nonce,
-                    "iterations": user_iterations(user),
-                }))
-                continue
-
-            if mtype == "auth":
-                uname = (msg.get("username") or "").strip()
-                user = state.users.get(uname)
-                nonce = session.get("nonce")
-                if not user or not nonce or msg.get("nonce") != nonce:
-                    await ws.send(json.dumps({"type": "auth_result", "id": msg.get("id"), "success": False, "error": "احراز هویت نامعتبر است."}))
-                    continue
-                expected = hashlib.sha256(f"{user['password_hash']}:{nonce}".encode("utf-8")).hexdigest()
-                if secrets.compare_digest(expected, msg.get("proof", "")):
+            if mtype == "auth_resume":
+                token = msg.get("session_token")
+                token_digest = hashlib.sha256(token.encode("utf-8")).hexdigest() if isinstance(token, str) and len(token) >= 32 else ""
+                record = state.session_tokens.get(token_digest)
+                user = next(
+                    (item for item in state.users.values() if record and str(item.get("id")) == str(record.get("user_id"))),
+                    None,
+                )
+                valid_resume = bool(
+                    not session.get("authenticated")
+                    and record
+                    and float(record.get("expires_at", 0)) > time.time()
+                    and user
+                    and user.get("is_active", True)
+                )
+                if valid_resume:
+                    record["expires_at"] = time.time() + SESSION_TOKEN_TTL_SECONDS
                     session["authenticated"] = True
                     session["user"] = user
-                    user["last_login_at"] = int(time.time() * 1000)
-                    USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                    session["token_hash"] = token_digest
                     await ws.send(json.dumps({
-                        "type": "auth_result",
+                        "type": "auth_resume_result",
                         "id": msg.get("id"),
                         "success": True,
+                        "session_token": token,
                         "username": user["username"],
                         "display_name": user["display_name"],
                         "role": user["role"],
                         "can_manage_security": user.get("can_manage_security", False),
                         "can_manage_users": user.get("can_manage_users", False),
-                    }))
+                    }, ensure_ascii=False))
                 else:
-                    await ws.send(json.dumps({"type": "auth_result", "id": msg.get("id"), "success": False, "error": "نام کاربری یا رمز عبور نادرست است."}))
+                    if token_digest:
+                        state.session_tokens.pop(token_digest, None)
+                    session["token_hash"] = None
+                    await ws.send(json.dumps({
+                        "type": "auth_resume_result",
+                        "id": msg.get("id"),
+                        "success": False,
+                        "error": "نشست معتبر نیست؛ دوباره وارد شوید.",
+                    }, ensure_ascii=False))
+                continue
+
+            if mtype == "auth_challenge_request":
+                uname = str(msg.get("username") or "").strip()
+                if not uname or len(uname) > 64:
+                    await ws.send(json.dumps({"type": "auth_challenge", "id": msg.get("id"), "error": "نام کاربری معتبر نیست."}, ensure_ascii=False))
+                    continue
+                rate_key = login_failure_key(ws, uname)
+                if login_is_rate_limited(rate_key):
+                    await ws.send(json.dumps({"type": "auth_challenge", "id": msg.get("id"), "error": "تعداد تلاش‌های ناموفق زیاد است؛ یک دقیقه دیگر تلاش کنید."}, ensure_ascii=False))
+                    continue
+                user = state.users.get(uname)
+                pending_valid = bool(user and user.get("is_active", True))
+                salt = user["salt"] if pending_valid else base64.b64encode(secrets.token_bytes(16)).decode("ascii")
+                nonce = secrets.token_hex(16)
+                session["nonce"] = nonce
+                session["pending_user"] = uname
+                session["pending_valid"] = pending_valid
+                session["login_failure_key"] = rate_key
+                await ws.send(json.dumps({
+                    "type": "auth_challenge",
+                    "id": msg.get("id"),
+                    "salt": salt,
+                    "nonce": nonce,
+                    "iterations": user_iterations(user) if pending_valid else PASSWORD_HASH_ITERATIONS,
+                }))
+                continue
+
+            if mtype == "auth":
+                uname = str(msg.get("username") or "").strip()
+                user = state.users.get(uname)
+                nonce = session.get("nonce")
+                rate_key = session.get("login_failure_key") or login_failure_key(ws, uname)
+                pending_user = session.get("pending_user")
+                pending_valid = session.get("pending_valid", False)
+                nonce_matches = bool(nonce and msg.get("nonce") == nonce and pending_user == uname)
+                session["nonce"] = None
+                session["pending_user"] = None
+                session["pending_valid"] = False
+                if not nonce_matches or not pending_valid or not user or not user.get("is_active", True):
+                    record_login_failure(rate_key)
+                    await ws.send(json.dumps({"type": "auth_result", "id": msg.get("id"), "success": False, "error": "نام کاربری یا رمز عبور نادرست است."}, ensure_ascii=False))
+                    continue
+                expected = hashlib.sha256(f"{user['password_hash']}:{nonce}".encode("utf-8")).hexdigest()
+                if secrets.compare_digest(expected, str(msg.get("proof", ""))):
+                    clear_login_failures(rate_key)
+                    session["authenticated"] = True
+                    session["user"] = user
+                    user["last_login_at"] = int(time.time() * 1000)
+                    USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                    session_token = issue_session_token(user, session)
+                    await ws.send(json.dumps({
+                        "type": "auth_result",
+                        "id": msg.get("id"),
+                        "success": True,
+                        "session_token": session_token,
+                        "username": user["username"],
+                        "display_name": user["display_name"],
+                        "role": user["role"],
+                        "can_manage_security": user.get("can_manage_security", False),
+                        "can_manage_users": user.get("can_manage_users", False),
+                    }, ensure_ascii=False))
+                else:
+                    record_login_failure(rate_key)
+                    await ws.send(json.dumps({"type": "auth_result", "id": msg.get("id"), "success": False, "error": "نام کاربری یا رمز عبور نادرست است."}, ensure_ascii=False))
                 continue
 
             if not session.get("authenticated"):
                 await ws.send(json.dumps({"type": "error", "error": "احراز هویت الزامی است."}))
+                continue
+
+            if mtype == "logout":
+                token_hash = session.get("token_hash")
+                if token_hash:
+                    state.session_tokens.pop(token_hash, None)
+                session["authenticated"] = False
+                session["user"] = None
+                session["token_hash"] = None
+                await ws.send(json.dumps({"type": "logout_result", "success": True}))
                 continue
 
             if mtype == "password_change":
