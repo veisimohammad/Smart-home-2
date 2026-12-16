@@ -787,18 +787,35 @@ async def handle_client(ws: Any) -> None:
                 now = int(time.time() * 1000)
                 if act in {"ARM_HOME", "ARM_AWAY"}:
                     requested_sensor_ids = msg.get("sensor_ids")
-                    known_sensor_ids = {sensor["id"] for sensor in state.sensors}
+                    known_sensors = {str(sensor["id"]): sensor for sensor in state.sensors}
                     selected_sensor_ids = sorted({
-                        str(sensor_id) for sensor_id in (requested_sensor_ids or [])
-                        if str(sensor_id) in known_sensor_ids
+                        sensor_id.strip()
+                        for sensor_id in requested_sensor_ids
+                        if isinstance(sensor_id, str) and sensor_id.strip()
                     }) if isinstance(requested_sensor_ids, list) else []
-                    if not selected_sensor_ids:
+                    unknown_sensor_ids = [sensor_id for sensor_id in selected_sensor_ids if sensor_id not in known_sensors]
+                    offline_sensor_ids = [
+                        sensor_id for sensor_id in selected_sensor_ids
+                        if sensor_id in known_sensors and not bool(known_sensors[sensor_id].get("online", False))
+                    ]
+                    if not selected_sensor_ids or unknown_sensor_ids:
                         await ws.send(json.dumps({
                             "type": "security_update",
                             "security_mode": state.security["mode"],
                             "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
                             "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
-                            "error": "برای مسلح‌سازی، دست‌کم یک حسگر معتبر انتخاب کنید.",
+                            "error": "برای مسلح‌سازی، حسگرهای معتبر را انتخاب کنید.",
+                        }, ensure_ascii=False))
+                        continue
+                    if offline_sensor_ids:
+                        await ws.send(json.dumps({
+                            "type": "security_update",
+                            "security_mode": state.security["mode"],
+                            "active_alerts": state.security["active_alerts"],
+                            "alert_history": state.security["alert_history"],
+                            "arm_home_sensor_ids": state.security["arm_home_sensor_ids"],
+                            "arm_away_sensor_ids": state.security["arm_away_sensor_ids"],
+                            "error": "مسلح‌سازی انجام نشد؛ این حسگرها آفلاین هستند: " + "، ".join(offline_sensor_ids),
                         }, ensure_ascii=False))
                         continue
                     if act == "ARM_HOME":
