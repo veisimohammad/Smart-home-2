@@ -55,6 +55,21 @@ if SERVER_MODE not in {"simulation", "hardware"}:
 PASSWORD_HASH_ITERATIONS = 600_000
 
 
+def write_json_atomic(path: Path, payload: Any) -> None:
+    """Replace a JSON file atomically so power loss cannot leave a partial document."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with temporary_path.open("w", encoding="utf-8") as handle:
+            json.dump(payload, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
 def pbkdf2_hex(password: str, salt_b64: str, iterations: int = PASSWORD_HASH_ITERATIONS) -> str:
     salt = base64.b64decode(salt_b64)
     dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, iterations, dklen=32)
@@ -199,7 +214,7 @@ class SmartHomeServerState:
                             user[permission] = False
                             permissions_changed = True
             if permissions_changed:
-                USERS_FILE.write_text(json.dumps(self.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                write_json_atomic(USERS_FILE, self.users)
         else:
             admin_password = os.environ.get("SMARTHOME_ADMIN_PASS", "")
             if len(admin_password) < 12:
@@ -224,7 +239,7 @@ class SmartHomeServerState:
                     "last_login_at": None,
                 }
             }
-            USERS_FILE.write_text(json.dumps(self.users, ensure_ascii=False, indent=2), encoding="utf-8")
+            write_json_atomic(USERS_FILE, self.users)
 
         if LOGS_FILE.exists():
             self.logs = json.loads(LOGS_FILE.read_text(encoding="utf-8"))
@@ -238,25 +253,16 @@ class SmartHomeServerState:
                 self.relay_schedules = loaded_schedules
 
     def save_persistent_state(self) -> None:
-        STATE_FILE.write_text(
-            json.dumps({"relays": list(self.relays.values()), "security": self.security}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomic(STATE_FILE, {"relays": list(self.relays.values()), "security": self.security})
 
     def save_server_settings(self) -> None:
-        SERVER_SETTINGS_FILE.write_text(
-            json.dumps({"active_relay_count": self.active_relay_count}, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomic(SERVER_SETTINGS_FILE, {"active_relay_count": self.active_relay_count})
 
     def save_scenes(self) -> None:
-        SCENES_FILE.write_text(json.dumps(self.scenes, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json_atomic(SCENES_FILE, self.scenes)
 
     def save_relay_schedules(self) -> None:
-        RELAY_SCHEDULES_FILE.write_text(
-            json.dumps(self.relay_schedules, ensure_ascii=False, indent=2),
-            encoding="utf-8",
-        )
+        write_json_atomic(RELAY_SCHEDULES_FILE, self.relay_schedules)
 
     def append_log(self, event_type: str, title: str, details: str, actor: Optional[str] = None, channel: Optional[int] = None) -> Dict[str, Any]:
         entry = {
@@ -270,7 +276,7 @@ class SmartHomeServerState:
         }
         self.logs.insert(0, entry)
         self.logs = self.logs[:500]
-        LOGS_FILE.write_text(json.dumps(self.logs, ensure_ascii=False, indent=2), encoding="utf-8")
+        write_json_atomic(LOGS_FILE, self.logs)
         return entry
 
     async def broadcast(self, payload: Dict[str, Any]) -> None:
@@ -523,7 +529,7 @@ async def handle_client(ws: Any) -> None:
                     session["authenticated"] = True
                     session["user"] = user
                     user["last_login_at"] = int(time.time() * 1000)
-                    USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                    write_json_atomic(USERS_FILE, state.users)
                     session_token = issue_session_token(user, session)
                     await ws.send(json.dumps({
                         "type": "auth_result",
@@ -583,7 +589,7 @@ async def handle_client(ws: Any) -> None:
                 user["password_hash"] = new_hash.lower()
                 user["password_iterations"] = PASSWORD_HASH_ITERATIONS
                 session["pw_failures"] = 0
-                USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                write_json_atomic(USERS_FILE, state.users)
                 revoke_session_tokens(str(user.get("id")))
                 for client_ws, client_session in list(state.clients.items()):
                     if client_ws is not ws and (client_session.get("user") or {}).get("id") == user.get("id"):
@@ -694,7 +700,7 @@ async def handle_client(ws: Any) -> None:
                     }, ensure_ascii=False))
                     continue
                 state.logs.clear()
-                LOGS_FILE.write_text("[]", encoding="utf-8")
+                write_json_atomic(LOGS_FILE, [])
                 await ws.send(json.dumps({
                     "type": "logs_clear_ack",
                     "id": msg.get("id"),
@@ -1139,7 +1145,7 @@ async def handle_client(ws: Any) -> None:
                 if user_error is not None:
                     await ws.send(json.dumps({"type": "users_list", "error": user_error}, ensure_ascii=False))
                     continue
-                USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                write_json_atomic(USERS_FILE, state.users)
                 await ws.send(json.dumps({
                     "type": "users_list",
                     "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")} for u in state.users.values()],
