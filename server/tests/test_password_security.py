@@ -140,7 +140,7 @@ async def scenario():
         check("admin sets a new password for another user", "users" in reply and "error" not in reply)
         await sara.send(json.dumps({"type": "status_request", "id": "s"}))
         kicked = json.loads(await asyncio.wait_for(sara.recv(), 5))
-        check("the user's open session is signed out after the reset", kicked.get("type") == "error")
+        check("the user's open session is revoked after the reset", kicked.get("type") == "auth_required")
         fresh = await websockets.connect(srv.url)
         res, _ = await login(fresh, "sara", "sara-old-pass")
         check("old password stops working after admin reset", res is not None and not res["success"])
