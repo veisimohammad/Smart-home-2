@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -15,7 +16,7 @@ def load_server_module(tmp_path: Path):
     os.environ["SMARTHOME_ADMIN_PASS"] = "Test-Only-Admin-Password-2026"
     os.environ["SMARTHOME_DATA_DIR"] = str(tmp_path)
     sys.path.insert(0, str(SERVER_DIR))
-    spec = importlib.util.spec_from_file_location("smart_home_server_hardening_test", MODULE_PATH)
+    spec = importlib.util.spec_from_file_location(f"smart_home_server_hardening_test_{tmp_path.name}", MODULE_PATH)
     module = importlib.util.module_from_spec(spec)
     assert spec and spec.loader
     spec.loader.exec_module(module)
@@ -28,6 +29,7 @@ def test_default_gpio_mapping_avoids_i2c_spi_uart_and_uses_unique_pins(tmp_path)
     assert set(mapping) == set(range(1, 17))
     assert len(set(mapping.values())) == 16
     assert not (set(mapping.values()) & server.RESERVED_GPIO_PINS)
+    assert [mapping[channel] for channel in range(1, 5)] == [5, 6, 13, 19]
 
 
 def test_gpio_mapping_rejects_reserved_and_duplicate_pins(tmp_path):
@@ -66,6 +68,14 @@ def test_tls_requires_certificate_and_key_together(tmp_path):
     with pytest.raises(RuntimeError):
         server.build_tls_context(None, "/tmp/key.pem")
 
+def test_schedule_grace_window_catches_delayed_scheduler_tick(tmp_path):
+    server = load_server_module(tmp_path)
+    now = datetime(2026, 12, 17, 10, 1, 0)
+    assert server.schedule_is_due(now, "10:00")
+    assert not server.schedule_is_due(now, "09:58")
+    assert not server.schedule_is_due(now, "10:02")
+    assert not server.schedule_is_due(now, "not-a-time")
+
 
 def test_persistent_recovery_never_restores_inactive_relays_on(tmp_path):
     server = load_server_module(tmp_path)
@@ -79,7 +89,7 @@ def test_persistent_recovery_never_restores_inactive_relays_on(tmp_path):
                 {"channel": 3, "state": "ON", "updated_at": 2},
                 {"channel": 16, "state": "ON", "updated_at": 3},
             ],
-            "security": {},
+            "security": {"mode": "armed_home", "alert_history": [{"id": "keep"}]},
         }),
         encoding="utf-8",
     )
@@ -88,3 +98,10 @@ def test_persistent_recovery_never_restores_inactive_relays_on(tmp_path):
     assert instance.relays[1]["state"] == "ON"
     assert instance.relays[3]["state"] == "OFF"
     assert instance.relays[16]["state"] == "OFF"
+    assert instance.security["mode"] == "armed_home"
+    assert instance.security["alert_history"][0]["id"] == "keep"
+    persisted = json.loads((tmp_path / "relay_state.json").read_text(encoding="utf-8"))
+    persisted_states = {item["channel"]: item["state"] for item in persisted["relays"]}
+    assert persisted_states[3] == "OFF"
+    assert persisted_states[16] == "OFF"
+    assert persisted["security"]["mode"] == "armed_home"

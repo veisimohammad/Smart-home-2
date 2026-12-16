@@ -41,10 +41,11 @@ SERVER_SETTINGS_FILE = DATA_DIR / "server_settings.json"
 
 # Safe default BCM mapping: excludes I2C (2/3), SPI (7-11), and UART (14/15).
 DEFAULT_RELAY_GPIO_PINS: Dict[int, int] = {
-    1: 4, 2: 17, 3: 27, 4: 22,
-    5: 5, 6: 6, 7: 13, 8: 19,
-    9: 26, 10: 12, 11: 16, 12: 20,
-    13: 21, 14: 23, 15: 24, 16: 25,
+    # First four channels keep the BCM pins already exercised on the user's Pi.
+    1: 5, 2: 6, 3: 13, 4: 19,
+    5: 4, 6: 17, 7: 27, 8: 22,
+    9: 12, 10: 16, 11: 20, 12: 21,
+    13: 23, 14: 24, 15: 25, 16: 26,
 }
 RESERVED_GPIO_PINS = {2, 3, 7, 8, 9, 10, 11, 14, 15}
 
@@ -140,6 +141,17 @@ def normalize_security_action(action: Any) -> Optional[str]:
 
 def can_delete_scene(user: Dict[str, Any]) -> bool:
     return str(user.get("role") or "").lower() == "admin"
+
+
+def schedule_is_due(now: datetime, scheduled_clock: Any, grace_seconds: int = 120) -> bool:
+    """Allow a short catch-up window so a delayed scheduler tick is not silently lost."""
+    try:
+        scheduled_time = datetime.strptime(str(scheduled_clock), "%H:%M").time()
+    except (TypeError, ValueError):
+        return False
+    scheduled_at = datetime.combine(now.date(), scheduled_time, tzinfo=now.tzinfo)
+    lateness = (now - scheduled_at).total_seconds()
+    return 0 <= lateness <= max(0, grace_seconds)
 
 
 def build_tls_context(cert_file: Optional[str], key_file: Optional[str]) -> Optional[ssl.SSLContext]:
@@ -266,6 +278,9 @@ class SmartHomeServerState:
             default_sensor_ids = ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"]
             self.security.setdefault("arm_home_sensor_ids", default_sensor_ids)
             self.security.setdefault("arm_away_sensor_ids", default_sensor_ids)
+            # Persist normalized relay states after loading security, so a later increase
+            # in active channels cannot resurrect an old ON value from an inactive channel.
+            self.save_persistent_state()
         else:
             self.save_persistent_state()
 
@@ -1306,9 +1321,10 @@ async def relay_schedule_loop() -> None:
                 weekday = now.weekday()  # Monday=0 ... Sunday=6
                 clock = now.strftime("%H:%M")
                 date_key = now.date().isoformat()
-                if schedule.get("time") != clock or weekday not in schedule.get("days", []):
+                scheduled_clock = str(schedule.get("time") or "")
+                if weekday not in schedule.get("days", []) or not schedule_is_due(now, scheduled_clock):
                     continue
-                run_key = f"{date_key}T{clock}"
+                run_key = f"{date_key}T{scheduled_clock}"
                 if schedule.get("last_run_key") == run_key:
                     continue
                 channel = int(schedule.get("channel", 0))
@@ -1348,7 +1364,7 @@ async def relay_schedule_loop() -> None:
         await asyncio.sleep(5)
 
 
-async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
+async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> bool:
     targets = scene.get("targets") or {}
     delays = scene.get("command_delays_seconds") or {}
     normalized: Dict[int, bool] = {}
@@ -1477,7 +1493,7 @@ async def scene_schedule_loop() -> None:
 
                 # The scene runs once at start_time only. end_time is an upper
                 # boundary for the permitted daily window; it never triggers OFF.
-                if not (start_time <= clock < end_time) or clock != start_time:
+                if not (start_time <= clock < end_time) or not schedule_is_due(now, start_time):
                     continue
 
                 scene_targets = scene.get("targets") or {}
@@ -1496,7 +1512,7 @@ async def scene_schedule_loop() -> None:
                     # are temporarily outside the active relay configuration.
                     continue
 
-                run_key = f"{date_key}T{clock}"
+                run_key = f"{date_key}T{start_time}"
                 if schedule.get("last_run_key") == run_key:
                     continue
                 attempt_at = float(schedule.get("last_attempt_at", 0) or 0)
