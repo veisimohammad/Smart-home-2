@@ -117,7 +117,7 @@ fun SettingsScreen(
                 if (savedBanner) { Spacer(modifier = Modifier.height(6.dp)); Text(strings.settingsSaved, style = MaterialTheme.typography.bodySmall, color = smartColors.onState) }
                 Spacer(modifier = Modifier.height(10.dp))
                 Physical3DActionButton(text = strings.reconnectServer, icon = Icons.Rounded.Save, accentColor = smartColors.primaryAccent, onClick = {
-                    onSaveServerConfig(ServerConfig(host = host.trim().ifEmpty { "192.168.1.100" }, port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766, path = wsPath.trim().ifEmpty { "/ws" }, useWss = useWss, buildingName = buildingName.trim().ifEmpty { "ساختمان هوشمند رایان و رایمون" }), !authSession.isOfflinePreview)
+                    onSaveServerConfig(ServerConfig(host = host.trim().ifEmpty { "192.168.1.100" }, port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766, path = wsPath.trim().ifEmpty { "/ws" }, useWss = useWss, buildingName = buildingName.trim().ifEmpty { if (strings.isRtl) "ساختمان هوشمند" else "Smart Home Building" }), !authSession.isOfflinePreview)
                     savedBanner = true
                 }, modifier = Modifier.fillMaxWidth())
             }
