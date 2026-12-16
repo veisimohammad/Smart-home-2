@@ -183,6 +183,7 @@ class SmartHomeRepository(
     private val pendingSceneDeleteCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val pendingSceneUpsertCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
+    private val notifiedSecurityAlertIds = ConcurrentHashMap.newKeySet<String>()
     private var pendingSceneExecutionTimeout: Job? = null
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
@@ -861,6 +862,21 @@ class SmartHomeRepository(
         }
     }
 
+    private fun notifyNewSecurityAlerts(
+        mode: SecurityArmMode,
+        alerts: List<SecurityAlert>,
+        isFa: Boolean,
+    ) {
+        if (mode != SecurityArmMode.ALARM_TRIGGERED || !preferences.value.notificationPrefs.securityEvents) return
+        val nextAlert = alerts.firstOrNull { !it.acknowledged && notifiedSecurityAlertIds.add(it.id) } ?: return
+        notifier.notifyAlert(
+            id = 4001,
+            title = if (isFa) "هشدار امنیتی فوری!" else "Security Alarm Triggered!",
+            message = nextAlert.title,
+            isCritical = true,
+        )
+    }
+
     private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
         msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
         msg.relays?.let { dtoList ->
@@ -888,16 +904,19 @@ class SmartHomeRepository(
         }
 
         if (msg.security_mode != null || msg.active_alerts != null || msg.alert_history != null) {
+            val mode = SecurityArmMode.fromKey(msg.security_mode ?: "disarmed")
+            val activeAlerts = msg.active_alerts?.map { it.toDomain() } ?: emptyList()
             _securityStatus.value = SecurityStatus(
-                mode = SecurityArmMode.fromKey(msg.security_mode ?: "disarmed"),
+                mode = mode,
                 isSynced = true,
-                activeAlerts = msg.active_alerts?.map { it.toDomain() } ?: emptyList(),
+                activeAlerts = activeAlerts,
                 alertHistory = msg.alert_history?.map { it.toDomain() } ?: emptyList(),
                 armHomeSensorIds = msg.arm_home_sensor_ids.orEmpty(),
                 armAwaySensorIds = msg.arm_away_sensor_ids.orEmpty(),
                 lastUpdatedBy = msg.updated_by,
                 lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
             )
+            notifyNewSecurityAlerts(mode, activeAlerts, preferences.value.language == AppLanguage.PERSIAN)
         }
 
         msg.power?.let { applyPowerDto(it) }
@@ -957,31 +976,25 @@ class SmartHomeRepository(
     }
 
     private suspend fun handleSecurityUpdate(msg: WsIncomingEnvelope) {
-        val mode = SecurityArmMode.fromKey(msg.security_mode ?: "disarmed")
+        val mode = msg.security_mode?.let(SecurityArmMode::fromKey) ?: _securityStatus.value.mode
         val alerts = msg.active_alerts?.map { it.toDomain() } ?: _securityStatus.value.activeAlerts
         val history = msg.alert_history?.map { it.toDomain() } ?: _securityStatus.value.alertHistory
+        val previous = _securityStatus.value
         _securityStatus.value = SecurityStatus(
             mode = mode,
             isSynced = true,
             activeAlerts = alerts,
             alertHistory = history,
-            armHomeSensorIds = msg.arm_home_sensor_ids ?: _securityStatus.value.armHomeSensorIds,
-            armAwaySensorIds = msg.arm_away_sensor_ids ?: _securityStatus.value.armAwaySensorIds,
-            lastUpdatedBy = msg.updated_by,
+            armHomeSensorIds = msg.arm_home_sensor_ids ?: previous.armHomeSensorIds,
+            armAwaySensorIds = msg.arm_away_sensor_ids ?: previous.armAwaySensorIds,
+            lastUpdatedBy = msg.updated_by ?: previous.lastUpdatedBy,
             lastUpdatedAt = msg.updated_at ?: System.currentTimeMillis(),
         )
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         if (msg.error != null) {
             _operationBannerMessage.value = msg.error
         }
-        if (mode == SecurityArmMode.ALARM_TRIGGERED && preferences.value.notificationPrefs.securityEvents) {
-            notifier.notifyAlert(
-                id = 4001,
-                title = if (isFa) "هشدار امنیتی فوری!" else "Security Alarm Triggered!",
-                message = alerts.firstOrNull()?.title ?: (if (isFa) "آژیر امنیتی فعال شد." else "Security alarm activated."),
-                isCritical = true,
-            )
-        }
+        notifyNewSecurityAlerts(mode, alerts, isFa)
         recordLocalEvent(
             type = EventType.SECURITY_ALERT,
             title = if (isFa) "بروزرسانی امنیت: ${mode.key}" else "Security: ${mode.key}",
@@ -1300,6 +1313,10 @@ class SmartHomeRepository(
 
     fun sendSecurityAction(action: String, sensorIds: List<String>? = null) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_authSession.value.role != UserRole.ADMIN && !_authSession.value.canManageSecurity) {
+            _operationBannerMessage.value = if (isFa) "برای تغییر تنظیمات امنیتی دسترسی مدیر لازم است." else "Administrator permission is required to change security settings."
+            return
+        }
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             _operationBannerMessage.value = if (isFa) {
                 "ارتباط با سرور برقرار نیست؛ تغییر وضعیت امنیتی تایید نشد."
@@ -1308,7 +1325,10 @@ class SmartHomeRepository(
             }
             return
         }
-        wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action, sensorIds)
+        val sent = wsClient.sendSecurityCommand(UUID.randomUUID().toString(), action, sensorIds)
+        if (!sent) {
+            _operationBannerMessage.value = if (isFa) "ارسال فرمان امنیتی به سرور ناموفق بود." else "Failed to send the security command to the server."
+        }
     }
 
     fun refreshUsers() {
