@@ -993,6 +993,47 @@ class SmartHomeRepository(
             }
         }
 
+        msg.scenes?.let { remoteScenes ->
+            val existingScenes = sceneDao.getAllOnce().associateBy { it.id }
+            val remoteIds = remoteScenes.map { it.scene_id }.toSet()
+            val entities = remoteScenes.mapNotNull { dto ->
+                val targets = dto.targets.mapNotNull { (rawChannel, rawAction) ->
+                    val channel = rawChannel.toIntOrNull()
+                    val action = rawAction.uppercase()
+                    if (channel in 1..16 && action in setOf("ON", "OFF", "TRUE", "FALSE")) {
+                        channel!! to (action == "ON" || action == "TRUE")
+                    } else null
+                }.toMap()
+                if (targets.isEmpty()) return@mapNotNull null
+                val schedule = dto.schedule?.let {
+                    com.example.domain.model.SceneScheduleConfig(
+                        enabled = it.enabled,
+                        startDate = it.start_date,
+                        startTime = it.start_time,
+                        endTime = it.end_time,
+                        endDate = it.end_date,
+                        days = it.days,
+                        timezoneId = it.timezone_id,
+                    )
+                }
+                createSceneEntity(
+                    id = dto.scene_id,
+                    name = dto.name,
+                    iconKey = dto.icon,
+                    targets = targets,
+                    isBuiltIn = existingScenes[dto.scene_id]?.isBuiltIn ?: false,
+                    updatedAt = dto.updated_at ?: now,
+                    commandDelaysSeconds = dto.command_delays_seconds.mapNotNull { (key, value) ->
+                        key.toIntOrNull()?.let { it to value.coerceAtLeast(0) }
+                    }.toMap(),
+                    schedule = schedule,
+                )
+            }
+            if (entities.isNotEmpty()) sceneDao.upsertAll(entities)
+            if (remoteIds.isEmpty()) sceneDao.deleteAllCustom()
+            else sceneDao.deleteCustomExcept(remoteIds.toList())
+        }
+
         msg.sensors?.let { dtoList ->
             _sensors.value = dtoList.map { it.toDomain() }
         }

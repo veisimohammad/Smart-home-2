@@ -32,6 +32,15 @@ interface SceneDao {
     @Query("SELECT * FROM scenes WHERE id = :sceneId LIMIT 1")
     suspend fun getById(sceneId: String): SceneEntity?
 
+    @Query("SELECT * FROM scenes")
+    suspend fun getAllOnce(): List<SceneEntity>
+
+    @Query("DELETE FROM scenes WHERE isBuiltIn = 0 AND id NOT IN (:serverIds)")
+    suspend fun deleteCustomExcept(serverIds: List<String>)
+
+    @Query("DELETE FROM scenes WHERE isBuiltIn = 0")
+    suspend fun deleteAllCustom()
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(scene: SceneEntity)
 

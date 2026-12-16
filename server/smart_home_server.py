@@ -744,6 +744,7 @@ async def handle_client(ws: Any) -> None:
                     "id": msg.get("id"),
                     "relays": list(state.relays.values()),
                     "active_relay_count": state.active_relay_count,
+                    "scenes": list(state.scenes.values()),
                     "scene_schedules": [
                         {
                             "scene_id": str(scene.get("scene_id") or scene.get("id") or ""),
