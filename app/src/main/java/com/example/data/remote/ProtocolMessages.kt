@@ -41,6 +41,18 @@ data class WsAuthRequest(
 )
 
 @JsonClass(generateAdapter = true)
+data class WsAuthResumeRequest(
+    val type: String = "auth_resume",
+    val id: String,
+    val session_token: String,
+)
+
+@JsonClass(generateAdapter = true)
+data class WsLogout(
+    val type: String = "logout",
+)
+
+@JsonClass(generateAdapter = true)
 data class WsSceneExecute(
     val type: String = "scene_execute",
     val id: String,
@@ -201,6 +213,13 @@ data class WsAlertDto(
 )
 
 @JsonClass(generateAdapter = true)
+data class WsHardwareDto(
+    val mode: String = "unknown",
+    val simulation: Boolean? = null,
+    val gpio_available: Boolean? = null,
+)
+
+@JsonClass(generateAdapter = true)
 data class WsPowerDto(
     val grid_online: Boolean? = null,
     val ups_supported: Boolean = false,
@@ -231,6 +250,7 @@ data class WsBatchChannelResult(
     val state: String,
     val success: Boolean,
     val error: String? = null,
+    val simulated: Boolean? = null,
 )
 
 @JsonClass(generateAdapter = true)
@@ -250,6 +270,7 @@ data class WsIncomingEnvelope(
     val id: String? = null,
     val success: Boolean? = null,
     val error: String? = null,
+    val session_token: String? = null,
     // Auth
     val salt: String? = null,
     val nonce: String? = null,
@@ -263,6 +284,8 @@ data class WsIncomingEnvelope(
     val channel: Int? = null,
     val state: String? = null,
     val updated_at: Long? = null,
+    val simulated: Boolean? = null,
+    val hardware: WsHardwareDto? = null,
     val relays: List<WsRelayDto>? = null,
     val active_relay_count: Int? = null,
     val schedules: List<WsRelayScheduleDto>? = null,
