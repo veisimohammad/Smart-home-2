@@ -6,6 +6,7 @@ on:
   push:
     branches:
       - feature/smart-home-requested-updates
+      - optimization/**
 
 permissions:
   contents: read
@@ -40,10 +41,13 @@ jobs:
             -keysize 2048 \
             -validity 10000
 
-      - name: Build Debug APK
+      - name: Run Android unit and integration tests
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug
+          ./gradlew --no-daemon testDebugUnitTest
+
+      - name: Build Debug APK
+        run: ./gradlew --no-daemon assembleDebug
 
       - name: Upload Debug APK
         uses: actions/upload-artifact@v4
