@@ -951,11 +951,13 @@ class SmartHomeRepository(
         isFa: Boolean,
     ) {
         if (mode != SecurityArmMode.ALARM_TRIGGERED || !preferences.value.notificationPrefs.securityEvents) return
-        val nextAlert = alerts.firstOrNull { !it.acknowledged && notifiedSecurityAlertIds.add(it.id) } ?: return
+        val newlyRaisedAlerts = alerts.filter { !it.acknowledged && notifiedSecurityAlertIds.add(it.id) }
+        val nextAlert = newlyRaisedAlerts.firstOrNull() ?: return
         notifier.notifyAlert(
             id = 4001,
             title = if (isFa) "هشدار امنیتی فوری!" else "Security Alarm Triggered!",
-            message = nextAlert.title,
+            message = if (newlyRaisedAlerts.size == 1) nextAlert.title else
+                if (isFa) "${newlyRaisedAlerts.size} هشدار امنیتی فعال است." else "${newlyRaisedAlerts.size} security alerts are active.",
             isCritical = true,
         )
     }
