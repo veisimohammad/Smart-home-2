@@ -183,6 +183,7 @@ class SmartHomeRepository(
     private val pendingSceneDeleteCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val pendingSceneUpsertCommands = ConcurrentHashMap<String, CompletableDeferred<WsIncomingEnvelope>>()
     private val activeChannelCommandIds = ConcurrentHashMap<Int, String>()
+    private var pendingSceneExecutionTimeout: Job? = null
     private var pendingAuthChallenge: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingAuthResult: CompletableDeferred<WsIncomingEnvelope>? = null
     private var pendingPasswordChangeResult: CompletableDeferred<WsIncomingEnvelope>? = null
@@ -553,6 +554,8 @@ class SmartHomeRepository(
 
     fun logout() {
         wsClient.disconnect()
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = null
         pendingCommandTimeouts.values.forEach { it.cancel() }
         pendingCommandTimeouts.clear()
         activeChannelCommandIds.clear()
@@ -915,6 +918,8 @@ class SmartHomeRepository(
     }
 
     private suspend fun handleSceneResult(msg: WsIncomingEnvelope) {
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = null
         val succeeded = msg.succeeded_channels ?: emptyList()
         val failed = msg.failed_channels ?: emptyList()
         val total = msg.total ?: (succeeded.size + failed.size)
@@ -1212,6 +1217,10 @@ class SmartHomeRepository(
 
     fun executeScene(scene: SmartScene) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (_sceneProgress.value?.isRunning == true) {
+            _operationBannerMessage.value = if (isFa) "یک سناریوی دیگر در حال اجراست؛ ابتدا نتیجه آن را دریافت کنید." else "Another scene is already running; wait for its result first."
+            return
+        }
         if (wsClient.connectionStatus.value != ConnectionStatus.CONNECTED) {
             val err = if (isFa) {
                 "اجرای سناریو نیازمند اتصال به سرور است."
@@ -1246,16 +1255,46 @@ class SmartHomeRepository(
             totalCount = activeTargets.size,
             completedCount = 0,
         )
-        wsClient.sendSceneExecute(
+        val sent = wsClient.sendSceneExecute(
             commandId = "scene_${UUID.randomUUID()}",
             sceneId = scene.id,
             sceneName = scene.name,
             targets = activeTargets,
             commandDelaysSeconds = activeDelays,
         )
+        if (!sent) {
+            _sceneProgress.value = SceneExecutionProgress(
+                sceneId = scene.id,
+                sceneName = scene.name,
+                isRunning = false,
+                totalCount = activeTargets.size,
+                completedCount = 0,
+                failedChannels = activeTargets.keys.toList(),
+                statusMessage = if (isFa) "ارسال فرمان سناریو ناموفق بود؛ هیچ تأییدی از سرور دریافت نشد." else "Scene command could not be sent; no server confirmation was received.",
+            )
+            _operationBannerMessage.value = _sceneProgress.value?.statusMessage
+            return
+        }
+
+        val maxDelaySeconds = activeDelays.values.maxOrNull() ?: 0
+        val timeoutMs = maxDelaySeconds * 1_000L + activeTargets.size * 5_000L + 30_000L
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = scope.launch {
+            delay(timeoutMs)
+            val current = _sceneProgress.value
+            if (current?.sceneId == scene.id && current.isRunning) {
+                val timeoutMessage = if (isFa)
+                    "برای پایان سناریو در مهلت مورد انتظار، تأیید سرور دریافت نشد."
+                else "No server completion confirmation was received within the expected time."
+                _sceneProgress.value = current.copy(isRunning = false, statusMessage = timeoutMessage)
+                _operationBannerMessage.value = timeoutMessage
+            }
+        }
     }
 
     fun clearSceneProgress() {
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = null
         _sceneProgress.value = null
     }
 
