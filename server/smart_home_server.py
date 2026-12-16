@@ -1012,71 +1012,120 @@ async def handle_client(ws: Any) -> None:
 
             elif mtype == "user_command":
                 if role != "admin":
-                    await ws.send(json.dumps({"type": "users_list", "error": "فقط مدیر مجاز به مدیریت کاربران است."}))
+                    await ws.send(json.dumps({"type": "users_list", "error": "فقط مدیر مجاز به مدیریت کاربران است."}, ensure_ascii=False))
                     continue
-                act = (msg.get("action") or "").upper()
+                act = str(msg.get("action") or "").upper()
+                user_error = None
                 if act == "CREATE":
-                    uname = (msg.get("username") or "").strip()
-                    if not valid_password_material(msg.get("password_hash"), msg.get("salt")) or msg.get("role", "user") not in ("admin", "user", "guest"):
-                        await ws.send(json.dumps({"type": "users_list", "error": "اطلاعات کاربر یا رمز عبور معتبر نیست."}, ensure_ascii=False))
-                        continue
-                    if uname and uname not in state.users:
-                        u_role = msg.get("role", "user")
+                    uname = str(msg.get("username") or "").strip()
+                    display_name = str(msg.get("display_name") or uname).strip()
+                    u_role = str(msg.get("role") or "user").lower()
+                    valid_username = (
+                        3 <= len(uname) <= 32
+                        and not any(ch.isspace() or ord(ch) < 32 or ch in "/\\" for ch in uname)
+                    )
+                    if not valid_username or not display_name or len(display_name) > 64:
+                        user_error = "نام کاربری باید ۳ تا ۳۲ نویسه بدون فاصله و نام نمایشی حداکثر ۶۴ نویسه باشد."
+                    elif uname in state.users:
+                        user_error = "این نام کاربری قبلاً ثبت شده است."
+                    elif u_role not in {"admin", "user", "guest"} or not valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                        user_error = "نقش یا اطلاعات رمز عبور معتبر نیست."
+                    else:
                         state.users[uname] = {
                             "id": f"usr_{uuid.uuid4().hex[:8]}",
                             "username": uname,
-                            "display_name": msg.get("display_name") or uname,
+                            "display_name": display_name,
                             "role": u_role,
                             "salt": msg.get("salt"),
-                            "password_hash": msg.get("password_hash"),
+                            "password_hash": str(msg.get("password_hash")).lower(),
                             "password_iterations": PASSWORD_HASH_ITERATIONS,
-                            "can_control_relays": True,
+                            "can_control_relays": u_role != "guest",
                             "can_execute_scenes": u_role != "guest",
                             "can_manage_security": u_role == "admin",
                             "can_manage_users": u_role == "admin",
                             "is_active": True,
                             "last_login_at": None,
                         }
-                        USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 elif act == "UPDATE":
-                    uid = msg.get("user_id")
+                    uid = str(msg.get("user_id") or "")
+                    target = next((item for item in state.users.values() if str(item.get("id")) == uid), None)
                     wants_password = msg.get("password_hash") is not None or msg.get("salt") is not None
-                    if wants_password:
-                        target = next((x for x in state.users.values() if x["id"] == uid), None)
-                        if target is not None and target is session["user"]:
-                            pw_error = "برای تغییر رمز خودتان از تنظیمات و با وارد کردن رمز فعلی استفاده کنید."
-                        elif not valid_password_material(msg.get("password_hash"), msg.get("salt")):
-                            pw_error = "اطلاعات رمز جدید معتبر نیست."
-                        else:
-                            pw_error = None
-                        if pw_error:
-                            await ws.send(json.dumps({"type": "users_list", "error": pw_error}, ensure_ascii=False))
-                            continue
-                    for u in state.users.values():
-                        if u["id"] == uid:
-                            if msg.get("display_name"):
-                                u["display_name"] = msg["display_name"]
-                            if msg.get("role"):
-                                u["role"] = msg["role"]
-                                u["can_manage_security"] = u["role"] == "admin"
-                                u["can_manage_users"] = u["role"] == "admin"
-                            if msg.get("is_active") is not None:
-                                u["is_active"] = bool(msg["is_active"])
-                            if wants_password:
-                                u["password_hash"] = msg["password_hash"].lower()
-                                u["salt"] = msg["salt"]
-                                u["password_iterations"] = PASSWORD_HASH_ITERATIONS
-                                for client_ws, client_session in list(state.clients.items()):
-                                    if client_ws is not ws and (client_session.get("user") or {}).get("id") == u.get("id"):
-                                        client_session["authenticated"] = False
-                            break
-                    USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                    if target is None:
+                        user_error = "کاربر موردنظر پیدا نشد."
+                    elif wants_password and target.get("id") == session["user"].get("id"):
+                        user_error = "برای تغییر رمز خودتان از تنظیمات و با وارد کردن رمز فعلی استفاده کنید."
+                    elif wants_password and not valid_password_material(msg.get("password_hash"), msg.get("salt")):
+                        user_error = "اطلاعات رمز جدید معتبر نیست."
+                    elif msg.get("role") is not None and str(msg.get("role")).lower() not in {"admin", "user", "guest"}:
+                        user_error = "نقش کاربر معتبر نیست."
+                    elif msg.get("is_active") is not None and not isinstance(msg.get("is_active"), bool):
+                        user_error = "وضعیت فعال‌بودن کاربر معتبر نیست."
+                    else:
+                        candidate = dict(target)
+                        if msg.get("display_name") is not None:
+                            display_name = str(msg.get("display_name")).strip()
+                            if not display_name or len(display_name) > 64:
+                                user_error = "نام نمایشی باید بین ۱ تا ۶۴ نویسه باشد."
+                            else:
+                                candidate["display_name"] = display_name
+                        if user_error is None and msg.get("role") is not None:
+                            candidate["role"] = str(msg.get("role")).lower()
+                            candidate["can_control_relays"] = candidate["role"] != "guest"
+                            candidate["can_execute_scenes"] = candidate["role"] != "guest"
+                            candidate["can_manage_security"] = candidate["role"] == "admin"
+                            candidate["can_manage_users"] = candidate["role"] == "admin"
+                        if user_error is None and msg.get("is_active") is not None:
+                            candidate["is_active"] = msg["is_active"]
+                        if user_error is None and wants_password:
+                            candidate["password_hash"] = str(msg.get("password_hash")).lower()
+                            candidate["salt"] = msg.get("salt")
+                            candidate["password_iterations"] = PASSWORD_HASH_ITERATIONS
+                        if user_error is None:
+                            if target.get("id") == session["user"].get("id") and (
+                                candidate.get("role") != "admin" or not candidate.get("is_active", True)
+                            ):
+                                user_error = "مدیر نمی‌تواند حساب فعال یا نقش مدیریتی خودش را حذف کند."
+                            else:
+                                active_admins = sum(
+                                    1 for item in state.users.values()
+                                    if item.get("id") != uid and item.get("role") == "admin" and item.get("is_active", True)
+                                )
+                                if candidate.get("role") == "admin" and candidate.get("is_active", True):
+                                    active_admins += 1
+                                if active_admins < 1:
+                                    user_error = "حداقل یک مدیر فعال باید در سامانه باقی بماند."
+                        if user_error is None:
+                            old_role = target.get("role")
+                            old_active = target.get("is_active", True)
+                            target.update(candidate)
+                            if wants_password or old_role != target.get("role") or old_active != target.get("is_active", True):
+                                await revoke_user_sessions(
+                                    uid,
+                                    "دسترسی این حساب تغییر کرده است؛ دوباره وارد شوید.",
+                                )
                 elif act == "DELETE":
-                    uid = msg.get("user_id")
-                    target_key = next((k for k, v in state.users.items() if v["id"] == uid and k != "admin"), None)
-                    if target_key:
-                        state.users.pop(target_key, None)
-                        USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
+                    uid = str(msg.get("user_id") or "")
+                    target_key = next((key for key, value in state.users.items() if str(value.get("id")) == uid), None)
+                    if target_key is None:
+                        user_error = "کاربر موردنظر پیدا نشد."
+                    else:
+                        target = state.users[target_key]
+                        active_admins = sum(
+                            1 for item in state.users.values()
+                            if item.get("id") != uid and item.get("role") == "admin" and item.get("is_active", True)
+                        )
+                        if target.get("role") == "admin" and target.get("is_active", True) and active_admins < 1:
+                            user_error = "آخرین مدیر فعال سامانه قابل حذف نیست."
+                        else:
+                            await revoke_user_sessions(uid, "حساب کاربری حذف شده است؛ دوباره وارد شوید.")
+                            state.users.pop(target_key, None)
+                else:
+                    user_error = "فرمان مدیریت کاربر معتبر نیست."
+
+                if user_error is not None:
+                    await ws.send(json.dumps({"type": "users_list", "error": user_error}, ensure_ascii=False))
+                    continue
+                USERS_FILE.write_text(json.dumps(state.users, ensure_ascii=False, indent=2), encoding="utf-8")
                 await ws.send(json.dumps({
                     "type": "users_list",
                     "users": [{k: v for k, v in u.items() if k not in ("password_hash", "salt", "password_iterations")} for u in state.users.values()],
