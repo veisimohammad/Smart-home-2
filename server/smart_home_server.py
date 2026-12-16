@@ -188,6 +188,18 @@ class SmartHomeServerState:
 
         if USERS_FILE.exists():
             self.users = json.loads(USERS_FILE.read_text(encoding="utf-8"))
+            permissions_changed = False
+            for user in self.users.values():
+                if user.get("role") not in {"admin", "user", "guest"}:
+                    user["role"] = "guest"
+                    permissions_changed = True
+                if user.get("role") == "guest":
+                    for permission in ("can_control_relays", "can_execute_scenes", "can_manage_security", "can_manage_users"):
+                        if user.get(permission) is not False:
+                            user[permission] = False
+                            permissions_changed = True
+            if permissions_changed:
+                USERS_FILE.write_text(json.dumps(self.users, ensure_ascii=False, indent=2), encoding="utf-8")
         else:
             admin_password = os.environ.get("SMARTHOME_ADMIN_PASS", "")
             if len(admin_password) < 12:
