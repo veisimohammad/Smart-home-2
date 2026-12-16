@@ -192,6 +192,12 @@ data class PowerTelemetry(
     val lastUpdatedAt: Long? = null,
 )
 
+data class HardwareStatus(
+    val mode: String = "unknown",
+    val isSimulation: Boolean? = null,
+    val gpioAvailable: Boolean? = null,
+)
+
 enum class EventType(val key: String) {
     RELAY_CHANGE("relay_change"),
     USER_ACTION("user_action"),
