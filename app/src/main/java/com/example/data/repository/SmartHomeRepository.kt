@@ -1000,8 +1000,8 @@ class SmartHomeRepository(
                 val targets = dto.targets.mapNotNull { (rawChannel, rawAction) ->
                     val channel = rawChannel.toIntOrNull()
                     val action = rawAction.uppercase()
-                    if (channel in 1..16 && action in setOf("ON", "OFF", "TRUE", "FALSE")) {
-                        channel!! to (action == "ON" || action == "TRUE")
+                    if (channel != null && channel in 1..16 && action in setOf("ON", "OFF", "TRUE", "FALSE")) {
+                        channel to (action == "ON" || action == "TRUE")
                     } else null
                 }.toMap()
                 if (targets.isEmpty()) return@mapNotNull null
