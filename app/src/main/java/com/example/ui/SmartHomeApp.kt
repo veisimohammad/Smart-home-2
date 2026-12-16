@@ -101,6 +101,7 @@ fun SmartHomeApp(
     val securityStatus by viewModel.securityStatus.collectAsStateWithLifecycle()
     val sensors by viewModel.sensors.collectAsStateWithLifecycle()
     val powerTelemetry by viewModel.powerTelemetry.collectAsStateWithLifecycle()
+    val hardwareStatus by viewModel.hardwareStatus.collectAsStateWithLifecycle()
     val users by viewModel.users.collectAsStateWithLifecycle()
     val eventLogs by viewModel.eventLogs.collectAsStateWithLifecycle()
     val sceneProgress by viewModel.sceneProgress.collectAsStateWithLifecycle()
@@ -283,6 +284,7 @@ fun SmartHomeApp(
                                             securityStatus = securityStatus,
                                             sensors = sensors,
                                             powerTelemetry = powerTelemetry,
+                                            hardwareStatus = hardwareStatus,
                                             onRefresh = viewModel::requestFullRefresh,
                                             onLogout = viewModel::logout,
                                             onNavigateToRelays = { navController.navigate(Routes.CONTROLS) },
