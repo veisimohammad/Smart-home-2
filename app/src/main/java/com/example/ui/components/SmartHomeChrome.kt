@@ -49,6 +49,8 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -165,7 +167,17 @@ fun Physical3DActionButton(
                 ),
                 shape = RoundedCornerShape(18.dp),
             )
-            .semantics { role = Role.Button }
+            .semantics {
+                role = Role.Button
+                if (!enabled || isLoading) disabled()
+                onClick {
+                    if (!enabled || isLoading) false
+                    else {
+                        onClick()
+                        true
+                    }
+                }
+            }
             .pointerInput(enabled, isLoading) {
                 detectTapGestures(
                     onPress = {

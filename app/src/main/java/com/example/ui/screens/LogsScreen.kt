@@ -81,7 +81,7 @@ fun LogsScreen(
         ) {
             Text(strings.logsTitle, style = MaterialTheme.typography.titleMedium, color = smartColors.textPrimary)
             IconButton(onClick = { showClearConfirmation = true }, modifier = Modifier.testTag("clear_history_button")) {
-                Icon(Icons.Rounded.DeleteSweep, contentDescription = "پاک‌کردن تاریخچه", tint = smartColors.error)
+                Icon(Icons.Rounded.DeleteSweep, contentDescription = strings.clearHistoryAction, tint = smartColors.error)
             }
         }
 
@@ -180,13 +180,13 @@ fun LogsScreen(
     if (showClearConfirmation) {
         AlertDialog(
             onDismissRequest = { showClearConfirmation = false },
-            title = { Text("پاک‌کردن تاریخچه رویدادها") },
-            text = { Text("تمام گزارش‌های ذخیره‌شده روی سرور و این دستگاه پاک می‌شوند. این عملیات قابل بازگشت نیست. ادامه می‌دهید؟") },
+            title = { Text(strings.clearHistoryTitle) },
+            text = { Text(strings.clearHistoryWarning) },
             confirmButton = {
                 TextButton(onClick = {
                     showClearConfirmation = false
                     onClearHistory()
-                }) { Text("پاک‌کردن تاریخچه") }
+                }) { Text(strings.clearHistoryAction) }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmation = false }) { Text(strings.cancel) }

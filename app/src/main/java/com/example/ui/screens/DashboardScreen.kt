@@ -459,7 +459,7 @@ private fun DashboardStatCard(
             text = title,
             style = MaterialTheme.typography.labelMedium,
             color = smartColors.textSecondary,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
         Spacer(modifier = Modifier.height(4.dp))
@@ -467,7 +467,7 @@ private fun DashboardStatCard(
             text = subtitle,
             style = MaterialTheme.typography.bodySmall,
             color = accent.copy(alpha = 0.95f),
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
