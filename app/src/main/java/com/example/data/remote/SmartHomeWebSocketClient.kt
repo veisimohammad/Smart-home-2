@@ -26,6 +26,7 @@ import okhttp3.WebSocketListener
 import java.util.UUID
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 
 class SmartHomeWebSocketClient(
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
@@ -45,6 +46,8 @@ class SmartHomeWebSocketClient(
     private val statusRequestAdapter = moshi.adapter(WsStatusRequest::class.java)
     private val authChallengeAdapter = moshi.adapter(WsAuthChallengeRequest::class.java)
     private val authRequestAdapter = moshi.adapter(WsAuthRequest::class.java)
+    private val authResumeAdapter = moshi.adapter(WsAuthResumeRequest::class.java)
+    private val logoutAdapter = moshi.adapter(WsLogout::class.java)
     private val sceneExecuteAdapter = moshi.adapter(WsSceneExecute::class.java)
     private val sceneUpsertAdapter = moshi.adapter(WsSceneUpsert::class.java)
     private val sceneDeleteAdapter = moshi.adapter(WsSceneDelete::class.java)
@@ -64,7 +67,11 @@ class SmartHomeWebSocketClient(
     private val _incomingMessages = MutableSharedFlow<WsIncomingEnvelope>(extraBufferCapacity = 128)
     val incomingMessages: SharedFlow<WsIncomingEnvelope> = _incomingMessages.asSharedFlow()
 
+    @Volatile
     private var webSocket: WebSocket? = null
+    @Volatile
+    private var sessionToken: String? = null
+    private val socketGeneration = AtomicInteger(0)
     private var currentConfig: ServerConfig = ServerConfig()
     private val shouldAutoReconnect = AtomicBoolean(false)
     private var reconnectJob: Job? = null
@@ -83,14 +90,26 @@ class SmartHomeWebSocketClient(
         shouldAutoReconnect.set(false)
         reconnectJob?.cancel()
         heartbeatJob?.cancel()
-        webSocket?.close(1000, "Client logout")
+        val socket = webSocket
+        if (socket != null && !sessionToken.isNullOrBlank() && _connectionStatus.value == ConnectionStatus.CONNECTED) {
+            socket.send(logoutAdapter.toJson(WsLogout()))
+        }
+        sessionToken = null
+        socketGeneration.incrementAndGet()
+        socket?.close(1000, "Client logout")
         webSocket = null
         _connectionStatus.value = ConnectionStatus.DISCONNECTED
+    }
+
+    fun close() {
+        disconnect()
+        scope.coroutineContext[Job]?.cancel()
     }
 
     private fun openSocket() {
         heartbeatJob?.cancel()
         webSocket?.cancel()
+        val generation = socketGeneration.incrementAndGet()
         _connectionStatus.value = if (reconnectAttempt > 0) {
             ConnectionStatus.RECONNECTING
         } else {
@@ -114,19 +133,65 @@ class SmartHomeWebSocketClient(
             return
         }
 
+        val tokenForResume = sessionToken
         webSocket = okHttpClient.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                reconnectAttempt = 0
-                _connectionStatus.value = ConnectionStatus.CONNECTED
+                if (generation != socketGeneration.get()) {
+                    webSocket.cancel()
+                    return
+                }
                 _lastConnectionError.value = null
-                startHeartbeatLoop()
+                if (tokenForResume.isNullOrBlank()) {
+                    _connectionStatus.value = ConnectionStatus.CONNECTED
+                    startHeartbeatLoop()
+                } else {
+                    val requestId = UUID.randomUUID().toString()
+                    val sent = webSocket.send(
+                        authResumeAdapter.toJson(WsAuthResumeRequest(id = requestId, session_token = tokenForResume))
+                    )
+                    if (!sent) {
+                        sessionToken = null
+                        _lastConnectionError.value = "Could not resume the authenticated session."
+                        _connectionStatus.value = ConnectionStatus.ERROR
+                    }
+                }
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (generation != socketGeneration.get()) return
                 runCatching {
                     envelopeAdapter.fromJson(text)
                 }.onSuccess { envelope ->
                     if (envelope != null) {
+                        when (envelope.type) {
+                            "auth_result" -> if (envelope.success == true) {
+                                sessionToken = envelope.session_token
+                                reconnectAttempt = 0
+                            }
+                            "auth_resume_result" -> {
+                                if (envelope.success == true) {
+                                    sessionToken = envelope.session_token ?: tokenForResume
+                                    reconnectAttempt = 0
+                                    _lastConnectionError.value = null
+                                    _connectionStatus.value = ConnectionStatus.CONNECTED
+                                    startHeartbeatLoop()
+                                } else {
+                                    sessionToken = null
+                                    heartbeatJob?.cancel()
+                                    _lastConnectionError.value = envelope.error ?: "Session expired; sign in again."
+                                    _connectionStatus.value = ConnectionStatus.ERROR
+                                }
+                            }
+                            "password_change_result" -> if (envelope.success == true) {
+                                sessionToken = envelope.session_token ?: sessionToken
+                            }
+                            "auth_required" -> {
+                                sessionToken = null
+                                heartbeatJob?.cancel()
+                                _lastConnectionError.value = envelope.error ?: "Authentication is required again."
+                                _connectionStatus.value = ConnectionStatus.ERROR
+                            }
+                        }
                         _incomingMessages.tryEmit(envelope)
                     }
                 }.onFailure { err ->
@@ -135,10 +200,11 @@ class SmartHomeWebSocketClient(
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                webSocket.close(1000, null)
+                if (generation == socketGeneration.get()) webSocket.close(1000, null)
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (generation != socketGeneration.get()) return
                 heartbeatJob?.cancel()
                 if (shouldAutoReconnect.get()) {
                     scheduleReconnect()
@@ -148,6 +214,7 @@ class SmartHomeWebSocketClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (generation != socketGeneration.get()) return
                 heartbeatJob?.cancel()
                 _lastConnectionError.value = t.message ?: "WebSocket connection failed"
                 if (shouldAutoReconnect.get()) {
