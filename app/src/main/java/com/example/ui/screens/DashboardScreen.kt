@@ -50,6 +50,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
+import com.example.domain.model.HardwareStatus
 import com.example.domain.model.PowerTelemetry
 import com.example.domain.model.RelayChannel
 import com.example.domain.model.SecurityArmMode
@@ -81,6 +82,7 @@ fun DashboardScreen(
     onNavigateToSensors: () -> Unit,
     onNavigateToLogs: () -> Unit,
     onNavigateToUsers: () -> Unit,
+    hardwareStatus: HardwareStatus = HardwareStatus(),
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
@@ -109,6 +111,28 @@ fun DashboardScreen(
     ) {
         if (authSession.isOfflinePreview) {
             item { OfflinePreviewBanner() }
+        }
+
+        val hardwareWarning = when {
+            hardwareStatus.isSimulation == true ->
+                if (languageCode == "fa") "حالت شبیه‌سازی فعال است؛ فرمان‌ها به رله‌های فیزیکی ارسال نمی‌شوند."
+                else "Simulation mode is active; commands are not being sent to physical relays."
+            hardwareStatus.mode.equals("hardware", ignoreCase = true) && hardwareStatus.gpioAvailable == false ->
+                if (languageCode == "fa") "حالت سخت‌افزار فعال است، اما دسترسی GPIO در دسترس نیست."
+                else "Hardware mode is active, but GPIO access is unavailable."
+            else -> null
+        }
+        if (hardwareWarning != null) {
+            item {
+                GlassmorphicCard(cornerRadius = 18.dp, accentGlow = smartColors.warning) {
+                    Text(
+                        text = hardwareWarning,
+                        color = smartColors.warning,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
 
         // Hero Greeting & Clock Header
