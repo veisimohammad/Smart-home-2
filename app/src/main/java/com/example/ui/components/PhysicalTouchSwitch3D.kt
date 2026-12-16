@@ -316,7 +316,7 @@ fun RelayWallSwitchCard(
                         }
                         // Expose the custom-drawn switch as an actionable control to TalkBack
                         // and other accessibility services, not just as descriptive text.
-                        onClick(label = strings.toggleRelay) {
+                        onClick {
                             if (relay.isPending) {
                                 false
                             } else {
