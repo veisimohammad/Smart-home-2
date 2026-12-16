@@ -65,12 +65,12 @@ LEGACY_PASSWORD_ITERATIONS = 100_000
 
 
 def user_iterations(user: Dict[str, Any]) -> int:
-    """Return the stored PBKDF2 count, preserving compatibility with pre-upgrade accounts."""
+    """Accept only known, bounded work factors from persisted account records."""
     try:
         value = int(user.get("password_iterations") or LEGACY_PASSWORD_ITERATIONS)
     except (TypeError, ValueError):
         return LEGACY_PASSWORD_ITERATIONS
-    return value if value > 0 else LEGACY_PASSWORD_ITERATIONS
+    return value if value in {LEGACY_PASSWORD_ITERATIONS, PASSWORD_HASH_ITERATIONS} else LEGACY_PASSWORD_ITERATIONS
 
 
 def valid_password_material(password_hash: Any, salt_b64: Any) -> bool:
@@ -157,6 +157,9 @@ class SmartHomeServerState:
         self.users: Dict[str, Dict[str, Any]] = {}
         self.logs: List[Dict[str, Any]] = []
         self.clients: Dict[Any, Dict[str, Any]] = {}
+        # Session tickets are deliberately memory-only: a server restart requires a fresh login.
+        self.session_tokens: Dict[str, Dict[str, Any]] = {}
+        self.login_failures: Dict[str, Dict[str, Any]] = {}
         self.load_persistent_state()
 
     def load_persistent_state(self) -> None:
@@ -274,6 +277,68 @@ class SmartHomeServerState:
 
 
 state = SmartHomeServerState()
+
+SESSION_TOKEN_TTL_SECONDS = 12 * 60 * 60
+
+
+def issue_session_token(user: Dict[str, Any], session: Dict[str, Any]) -> str:
+    now = time.time()
+    for digest, record in list(state.session_tokens.items()):
+        if float(record.get("expires_at", 0)) <= now:
+            state.session_tokens.pop(digest, None)
+    token = secrets.token_urlsafe(32)
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    state.session_tokens[digest] = {
+        "user_id": str(user["id"]),
+        "expires_at": now + SESSION_TOKEN_TTL_SECONDS,
+    }
+    session["token_hash"] = digest
+    return token
+
+
+def revoke_session_tokens(user_id: str) -> None:
+    for digest, record in list(state.session_tokens.items()):
+        if str(record.get("user_id")) == str(user_id):
+            state.session_tokens.pop(digest, None)
+
+
+async def revoke_user_sessions(user_id: str, reason: str) -> None:
+    revoke_session_tokens(user_id)
+    for client_ws, client_session in list(state.clients.items()):
+        current_user = client_session.get("user") or {}
+        if str(current_user.get("id")) != str(user_id):
+            continue
+        client_session["authenticated"] = False
+        client_session["user"] = None
+        client_session["token_hash"] = None
+        with contextlib.suppress(Exception):
+            await client_ws.send(json.dumps({"type": "auth_required", "error": reason}, ensure_ascii=False))
+
+
+def login_failure_key(ws: Any, username: str) -> str:
+    remote = getattr(ws, "remote_address", None)
+    ip = str(remote[0]) if isinstance(remote, tuple) and remote else "unknown"
+    return f"{ip}:{username.casefold()}"
+
+
+def login_is_rate_limited(key: str) -> bool:
+    record = state.login_failures.get(key) or {}
+    return float(record.get("locked_until", 0)) > time.time()
+
+
+def record_login_failure(key: str) -> None:
+    now = time.time()
+    record = state.login_failures.setdefault(key, {"attempts": [], "locked_until": 0})
+    attempts = [float(value) for value in record.get("attempts", []) if now - float(value) < 300]
+    attempts.append(now)
+    record["attempts"] = attempts
+    if len(attempts) >= 5:
+        record["locked_until"] = now + 60
+        record["attempts"] = []
+
+
+def clear_login_failures(key: str) -> None:
+    state.login_failures.pop(key, None)
 
 
 async def execute_scene_for_client(
