@@ -12,6 +12,7 @@ import com.example.data.notifications.SmartHomeNotifier
 import com.example.data.remote.SmartHomeWebSocketClient
 import com.example.data.remote.WsIncomingEnvelope
 import com.example.data.security.Pbkdf2Helper
+import com.example.BuildConfig
 import com.example.domain.model.AppLanguage
 import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
@@ -1558,11 +1559,25 @@ class SmartHomeRepository(
     }
 
     suspend fun updateServerConfig(config: ServerConfig, reconnectNow: Boolean) {
+        val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (!BuildConfig.DEBUG && !config.useWss) {
+            _operationBannerMessage.value = if (isFa)
+                "نسخه انتشار فقط از اتصال امن WSS پشتیبانی می‌کند. ابتدا WSS را فعال کنید."
+            else "Release builds require secure WSS. Enable WSS before saving this connection."
+            return
+        }
+        if (config.host.isBlank() || config.port !in 1..65535 || !config.path.startsWith("/")) {
+            _operationBannerMessage.value = if (isFa) "نشانی سرور، پورت یا مسیر WebSocket معتبر نیست."
+                else "The server host, port, or WebSocket path is invalid."
+            return
+        }
         lastRequestedServerConfig = config
         settingsDataStore.updateServerConfig(config)
         if (reconnectNow) {
             wsClient.connect(config, autoReconnect = true)
         }
+        _operationBannerMessage.value = if (isFa) "تنظیمات اتصال ذخیره شد؛ وضعیت اتصال را بررسی کنید."
+            else "Connection settings saved; verify the connection status."
     }
 
     suspend fun updateLanguage(language: AppLanguage) {

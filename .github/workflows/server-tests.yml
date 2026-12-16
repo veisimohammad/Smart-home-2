@@ -3,6 +3,7 @@ name: Raspberry Pi Server Tests
 on:
   push:
     branches:
+      - NEW-1217
       - feature/smart-home-requested-updates
       - optimization/**
   pull_request:

@@ -78,7 +78,6 @@ fun SettingsScreen(
     var wsPath by remember(preferences.serverConfig.path) { mutableStateOf(preferences.serverConfig.path) }
     var useWss by remember(preferences.serverConfig.useWss) { mutableStateOf(preferences.serverConfig.useWss) }
     var buildingName by remember(preferences.serverConfig.buildingName) { mutableStateOf(preferences.serverConfig.buildingName) }
-    var savedBanner by remember { mutableStateOf(false) }
     var showPasswordDialog by remember { mutableStateOf(false) }
 
     LazyColumn(
@@ -114,11 +113,9 @@ fun SettingsScreen(
                     Text(strings.useWssLabel, style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
                     Switch(checked = useWss, onCheckedChange = { useWss = it })
                 }
-                if (savedBanner) { Spacer(modifier = Modifier.height(6.dp)); Text(strings.settingsSaved, style = MaterialTheme.typography.bodySmall, color = smartColors.onState) }
                 Spacer(modifier = Modifier.height(10.dp))
                 Physical3DActionButton(text = strings.reconnectServer, icon = Icons.Rounded.Save, accentColor = smartColors.primaryAccent, onClick = {
                     onSaveServerConfig(ServerConfig(host = host.trim().ifEmpty { "192.168.1.100" }, port = port.toIntOrNull()?.coerceIn(1, 65535) ?: 8766, path = wsPath.trim().ifEmpty { "/ws" }, useWss = useWss, buildingName = buildingName.trim().ifEmpty { if (strings.isRtl) "ساختمان هوشمند" else "Smart Home Building" }), !authSession.isOfflinePreview)
-                    savedBanner = true
                 }, modifier = Modifier.fillMaxWidth())
             }
         }

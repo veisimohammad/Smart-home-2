@@ -39,14 +39,43 @@ LOGS_FILE = DATA_DIR / "event_logs.json"
 RELAY_SCHEDULES_FILE = DATA_DIR / "relay_schedules.json"
 SERVER_SETTINGS_FILE = DATA_DIR / "server_settings.json"
 
-# BCM GPIO pin mapping for 16-channel relay board on Raspberry Pi 3 Model B+
-RELAY_GPIO_PINS: Dict[int, int] = {
-    1: 2, 2: 3, 3: 4, 4: 17,
-    5: 27, 6: 22, 7: 10, 8: 9,
-    9: 11, 10: 5, 11: 6, 12: 13,
-    13: 19, 14: 26, 15: 14, 16: 15,
+# Safe default BCM mapping: excludes I2C (2/3), SPI (7-11), and UART (14/15).
+DEFAULT_RELAY_GPIO_PINS: Dict[int, int] = {
+    1: 4, 2: 17, 3: 27, 4: 22,
+    5: 5, 6: 6, 7: 13, 8: 19,
+    9: 26, 10: 12, 11: 16, 12: 20,
+    13: 21, 14: 23, 15: 24, 16: 25,
 }
-ACTIVE_LOW = True  # Verify the relay board's input polarity before hardware deployment.
+RESERVED_GPIO_PINS = {2, 3, 7, 8, 9, 10, 11, 14, 15}
+
+
+def validate_relay_gpio_mapping(mapping: Dict[Any, Any]) -> Dict[int, int]:
+    normalized = {int(channel): int(pin) for channel, pin in mapping.items()}
+    if set(normalized) != set(range(1, 17)):
+        raise ValueError("GPIO mapping must define relay channels 1 through 16 exactly.")
+    pins = list(normalized.values())
+    if len(set(pins)) != len(pins):
+        raise ValueError("Each relay must use a unique BCM GPIO pin.")
+    if any(pin < 4 or pin > 27 or pin in RESERVED_GPIO_PINS for pin in pins):
+        raise ValueError("GPIO mapping uses a reserved or unsupported BCM pin (I2C/SPI/UART).")
+    return normalized
+
+
+def load_relay_gpio_mapping() -> Dict[int, int]:
+    raw = os.environ.get("SMARTHOME_RELAY_GPIO_PINS", "").strip()
+    if not raw:
+        return validate_relay_gpio_mapping(DEFAULT_RELAY_GPIO_PINS)
+    try:
+        parsed = json.loads(raw)
+        if not isinstance(parsed, dict):
+            raise ValueError("SMARTHOME_RELAY_GPIO_PINS must be a JSON object.")
+        return validate_relay_gpio_mapping(parsed)
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError(f"Invalid SMARTHOME_RELAY_GPIO_PINS: {exc}") from exc
+
+
+RELAY_GPIO_PINS = load_relay_gpio_mapping()
+ACTIVE_LOW = True  # Verify relay input polarity before hardware deployment.
 SERVER_MODE = os.environ.get("SMARTHOME_MODE", "simulation").strip().lower()
 if SERVER_MODE not in {"simulation", "hardware"}:
     raise RuntimeError("SMARTHOME_MODE must be 'simulation' or 'hardware'")
@@ -101,6 +130,28 @@ def valid_password_material(password_hash: Any, salt_b64: Any) -> bool:
         return False
 
 
+VALID_SECURITY_ACTIONS = {"ARM_HOME", "ARM_AWAY", "DISARM", "ACK_ALARM"}
+
+
+def normalize_security_action(action: Any) -> Optional[str]:
+    normalized = str(action or "").strip().upper()
+    return normalized if normalized in VALID_SECURITY_ACTIONS else None
+
+
+def can_delete_scene(user: Dict[str, Any]) -> bool:
+    return str(user.get("role") or "").lower() == "admin"
+
+
+def build_tls_context(cert_file: Optional[str], key_file: Optional[str]) -> Optional[ssl.SSLContext]:
+    if bool(cert_file) != bool(key_file):
+        raise RuntimeError("TLS requires both SMARTHOME_TLS_CERT and SMARTHOME_TLS_KEY.")
+    if not cert_file:
+        return None
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(certfile=cert_file, keyfile=key_file)
+    return context
+
+
 class HardwareRelayDriver:
     """Relay driver with explicit simulation/hardware behavior."""
     def __init__(self) -> None:
@@ -138,6 +189,7 @@ class SmartHomeServerState:
     def __init__(self) -> None:
         DATA_DIR.mkdir(parents=True, exist_ok=True)
         self.driver = HardwareRelayDriver()
+        self.relay_operation_lock = asyncio.Lock()
         self.active_relay_count = 16
         self.relays: Dict[int, Dict[str, Any]] = {
             ch: {"channel": ch, "state": "OFF", "updated_at": int(time.time() * 1000)}
@@ -188,11 +240,27 @@ class SmartHomeServerState:
         if STATE_FILE.exists():
             saved = json.loads(STATE_FILE.read_text(encoding="utf-8"))
             for item in saved.get("relays", []):
-                ch = int(item["channel"])
-                if ch in self.relays:
+                try:
+                    ch = int(item["channel"])
+                except (KeyError, TypeError, ValueError):
+                    continue
+                if ch not in self.relays:
+                    continue
+                if ch <= self.active_relay_count:
                     turn_on = item.get("state") == "ON"
                     self.driver.apply(ch, turn_on)
-                    self.relays[ch] = item
+                    self.relays[ch] = {
+                        "channel": ch,
+                        "state": "ON" if turn_on else "OFF",
+                        "updated_at": int(item.get("updated_at") or time.time() * 1000),
+                    }
+                else:
+                    self.driver.apply(ch, False)
+                    self.relays[ch] = {
+                        "channel": ch,
+                        "state": "OFF",
+                        "updated_at": int(time.time() * 1000),
+                    }
             if "security" in saved:
                 self.security = saved["security"]
             default_sensor_ids = ["sen_door_1", "sen_win_1", "sen_water_1", "sen_smoke_1", "sen_fire_1"]
@@ -295,6 +363,38 @@ class SmartHomeServerState:
 
 
 state = SmartHomeServerState()
+scheduled_scene_runs: set[str] = set()
+
+
+async def apply_relay_state(channel: int, turn_on: bool) -> tuple[bool, int]:
+    """Serialize physical relay transitions and persist only successful changes."""
+    async with state.relay_operation_lock:
+        if channel not in range(1, state.active_relay_count + 1):
+            return False, int(time.time() * 1000)
+        if not state.driver.apply(channel, turn_on):
+            return False, int(time.time() * 1000)
+        now = int(time.time() * 1000)
+        state.relays[channel] = {
+            "channel": channel,
+            "state": "ON" if turn_on else "OFF",
+            "updated_at": now,
+        }
+        state.save_persistent_state()
+        return True, now
+
+
+async def run_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
+    scene_id = str(scene.get("scene_id") or scene.get("id") or "")
+    try:
+        succeeded = await execute_scheduled_scene(scene, run_key)
+        if succeeded and scene_id in state.scenes:
+            schedule = state.scenes[scene_id].setdefault("schedule", {})
+            schedule["last_run_key"] = run_key
+            schedule.pop("last_attempt_at", None)
+            state.save_scenes()
+    finally:
+        scheduled_scene_runs.discard(f"{scene_id}:{run_key}")
+
 
 SESSION_TOKEN_TTL_SECONDS = 12 * 60 * 60
 
@@ -379,8 +479,8 @@ async def execute_scene_for_client(
         elapsed_delay = max(elapsed_delay, requested_delay)
         action = "ON" if turn_on else "OFF"
         now = int(time.time() * 1000)
-        if state.driver.apply(channel, turn_on):
-            state.relays[channel] = {"channel": channel, "state": action, "updated_at": now}
+        success, _ = await apply_relay_state(channel, turn_on)
+        if success:
             succeeded.append(channel)
         else:
             failed.append(channel)
@@ -432,7 +532,14 @@ async def handle_client(ws: Any) -> None:
     state.clients[ws] = session
     try:
         async for raw in ws:
-            msg = json.loads(raw)
+            try:
+                msg = json.loads(raw)
+            except (TypeError, UnicodeDecodeError, json.JSONDecodeError):
+                await ws.send(json.dumps({"type": "protocol_error", "error": "پیام JSON معتبر نیست."}, ensure_ascii=False))
+                continue
+            if not isinstance(msg, dict):
+                await ws.send(json.dumps({"type": "protocol_error", "error": "ساختار پیام باید یک شیء JSON باشد."}, ensure_ascii=False))
+                continue
             mtype = msg.get("type")
 
             if mtype == "ping":
@@ -662,11 +769,10 @@ async def handle_client(ws: Any) -> None:
                         ch = int(msg.get("channel", 0))
                     except (TypeError, ValueError):
                         ch = 0
-                    if ch not in range(1, state.active_relay_count + 1) or not state.driver.apply(ch, turn_on):
+                    success, now = await apply_relay_state(ch, turn_on)
+                    if not success:
                         await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "success": False, "error": "کانال نامعتبر است یا درایور سخت‌افزار اجرا نکرد."}))
                         continue
-                    state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
-                    state.save_persistent_state()
                     log = state.append_log("relay_change", f"RELAY_{ch:02d} -> {action}", f"توسط {actor}", actor, ch)
                     await ws.send(json.dumps({"type": "command_ack", "id": msg.get("id"), "channel": ch, "state": action, "success": True, "simulated": state.driver.is_simulation, "updated_at": now}))
                     await state.broadcast({"type": "relay_update", "channel": ch, "state": action, "updated_at": now, "simulated": state.driver.is_simulation})
@@ -678,12 +784,13 @@ async def handle_client(ws: Any) -> None:
                                 pass
                 elif device == "relay_all":
                     results = []
-                    for ch in range(1, state.active_relay_count + 1):
-                        ok = state.driver.apply(ch, turn_on)
-                        if ok:
-                            state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
-                        results.append({"channel": ch, "state": action if ok else state.relays[ch]["state"], "success": ok, "simulated": state.driver.is_simulation})
-                    state.save_persistent_state()
+                    async with state.relay_operation_lock:
+                        for ch in range(1, state.active_relay_count + 1):
+                            ok = state.driver.apply(ch, turn_on)
+                            if ok:
+                                state.relays[ch] = {"channel": ch, "state": action, "updated_at": now}
+                            results.append({"channel": ch, "state": action if ok else state.relays[ch]["state"], "success": ok, "simulated": state.driver.is_simulation})
+                        state.save_persistent_state()
                     state.append_log("relay_change", f"فرمان گروهی -> {action}", f"توسط {actor}", actor)
                     await ws.send(json.dumps({"type": "batch_command_ack", "id": msg.get("id"), "results": results}))
                     await state.broadcast({"type": "status_response", "relays": list(state.relays.values()), "active_relay_count": state.active_relay_count})
@@ -739,8 +846,29 @@ async def handle_client(ws: Any) -> None:
                         "error": "تغییر تعداد باعث غیرفعال‌شدن کلیدهای استفاده‌شده در سناریو یا زمان‌بندی می‌شود. ابتدا آن سناریوها و زمان‌بندی‌ها را ویرایش کنید.",
                     }, ensure_ascii=False))
                     continue
-                state.active_relay_count = requested_count
-                state.save_server_settings()
+                async with state.relay_operation_lock:
+                    failed_off = []
+                    if requested_count < state.active_relay_count:
+                        for channel in range(requested_count + 1, 17):
+                            if not state.driver.apply(channel, False):
+                                failed_off.append(channel)
+                            else:
+                                state.relays[channel] = {
+                                    "channel": channel,
+                                    "state": "OFF",
+                                    "updated_at": int(time.time() * 1000),
+                                }
+                        state.save_persistent_state()
+                    if failed_off:
+                        await ws.send(json.dumps({
+                            "type": "relay_config_ack", "id": msg.get("id"), "success": False,
+                            "active_relay_count": state.active_relay_count,
+                            "error": "خاموش‌کردن برخی کانال‌های خارج از محدوده ناموفق بود؛ تعداد فعال تغییر نکرد.",
+                            "failed_channels": failed_off,
+                        }, ensure_ascii=False))
+                        continue
+                    state.active_relay_count = requested_count
+                    state.save_server_settings()
                 await ws.send(json.dumps({
                     "type": "relay_config_ack", "id": msg.get("id"), "success": True,
                     "active_relay_count": state.active_relay_count,
@@ -900,7 +1028,7 @@ async def handle_client(ws: Any) -> None:
                 await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": True, "scene_id": scene_id}))
 
             elif mtype == "scene_delete":
-                if session["user"].get("role") != "admin" and not session["user"].get("can_execute_scenes", False):
+                if not can_delete_scene(session["user"]):
                     await ws.send(json.dumps({"type": "scene_ack", "id": msg.get("id"), "success": False, "error": "اجازه مدیریت سناریوها را ندارید."}))
                     continue
                 scene_id = str(msg.get("scene_id") or "").strip()
@@ -961,7 +1089,14 @@ async def handle_client(ws: Any) -> None:
                 if role != "admin":
                     await ws.send(json.dumps({"type": "security_update", "security_mode": state.security["mode"], "error": "تغییر وضعیت امنیت نیازمند دسترسی مدیر است."}))
                     continue
-                act = (msg.get("action") or "").upper()
+                act = normalize_security_action(msg.get("action"))
+                if act is None:
+                    await ws.send(json.dumps({
+                        "type": "security_update",
+                        "security_mode": state.security["mode"],
+                        "error": "فرمان امنیتی نامعتبر است.",
+                    }, ensure_ascii=False))
+                    continue
                 now = int(time.time() * 1000)
                 if act in {"ARM_HOME", "ARM_AWAY"}:
                     requested_sensor_ids = msg.get("sensor_ids")
@@ -1180,14 +1315,11 @@ async def relay_schedule_loop() -> None:
                 action = str(schedule.get("action", "")).upper()
                 if channel not in range(1, state.active_relay_count + 1) or action not in {"ON", "OFF"}:
                     continue
-                success = state.driver.apply(channel, action == "ON")
+                attempt_at = float(schedule.get("last_attempt_at", 0) or 0)
+                if time.time() - attempt_at < 30:
+                    continue
+                success, updated_at = await apply_relay_state(channel, action == "ON")
                 if success:
-                    state.relays[channel] = {
-                        "channel": channel,
-                        "state": action,
-                        "updated_at": int(time.time() * 1000),
-                    }
-                    state.save_persistent_state()
                     state.append_log(
                         "relay_change",
                         f"زمان‌بندی رله {channel:02d} -> {action}",
@@ -1203,7 +1335,11 @@ async def relay_schedule_loop() -> None:
                         "scheduled": True,
                         "simulated": state.driver.is_simulation,
                     })
-                schedule["last_run_key"] = run_key
+                if success:
+                    schedule["last_run_key"] = run_key
+                    schedule.pop("last_attempt_at", None)
+                else:
+                    schedule["last_attempt_at"] = time.time()
                 changed = True
             if changed:
                 state.save_relay_schedules()
@@ -1240,30 +1376,26 @@ async def execute_scheduled_scene(scene: Dict[str, Any], run_key: str) -> None:
             await asyncio.sleep(wait_seconds)
         elapsed_delay = max(elapsed_delay, requested_delay)
         action = "ON" if turn_on else "OFF"
-        if state.driver.apply(channel, turn_on):
-            state.relays[channel] = {
-                "channel": channel,
-                "state": action,
-                "updated_at": int(time.time() * 1000),
-            }
+        success, updated_at = await apply_relay_state(channel, turn_on)
+        if success:
             succeeded.append(channel)
             await state.broadcast({
                 "type": "relay_update",
                 "channel": channel,
                 "state": action,
-                "updated_at": int(time.time() * 1000),
+                "updated_at": updated_at,
                 "scheduled_scene": scene.get("scene_id"),
                 "simulated": state.driver.is_simulation,
             })
         else:
             failed.append(channel)
-    state.save_persistent_state()
     state.append_log(
         "scene_execution",
         f"اجرای زمان‌بندی‌شده سناریو: {scene.get('name', scene.get('scene_id'))}",
         f"موفق: {len(succeeded)}، ناموفق: {len(failed)}، نوبت: {run_key}",
         actor="scheduler",
     )
+    return not failed and bool(ordered)
 
 
 async def scene_schedule_loop() -> None:
@@ -1367,9 +1499,16 @@ async def scene_schedule_loop() -> None:
                 run_key = f"{date_key}T{clock}"
                 if schedule.get("last_run_key") == run_key:
                     continue
-                schedule["last_run_key"] = run_key
+                attempt_at = float(schedule.get("last_attempt_at", 0) or 0)
+                if time.time() - attempt_at < 30:
+                    continue
+                run_token = f"{scene_id}:{run_key}"
+                if run_token in scheduled_scene_runs:
+                    continue
+                schedule["last_attempt_at"] = time.time()
                 changed = True
-                asyncio.create_task(execute_scheduled_scene(dict(scene), run_key))
+                scheduled_scene_runs.add(run_token)
+                asyncio.create_task(run_scheduled_scene(dict(scene), run_key))
 
             # Persist the disabled state before notifying connected clients.
             if changed:

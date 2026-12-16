@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     branches:
+      - NEW-1217
       - feature/smart-home-requested-updates
       - optimization/**
 
