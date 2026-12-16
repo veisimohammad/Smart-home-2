@@ -994,6 +994,7 @@ class SmartHomeRepository(
         }
 
         msg.scenes?.let { remoteScenes ->
+            val now = System.currentTimeMillis()
             val existingScenes = sceneDao.getAllOnce().associateBy { it.id }
             val remoteIds = remoteScenes.map { it.scene_id }.toSet()
             val entities = remoteScenes.mapNotNull { dto ->
