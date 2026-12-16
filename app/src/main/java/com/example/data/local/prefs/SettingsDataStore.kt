@@ -52,7 +52,8 @@ class SettingsDataStore(private val context: Context) {
         AppPreferencesSnapshot(
             serverConfig = ServerConfig(
                 host = prefs[Keys.SERVER_HOST] ?: "192.168.1.100",
-                port = (prefs[Keys.SERVER_PORT] ?: 8766).let { if (it == 8765) 8766 else it },
+                // Preserve a user's explicitly saved legacy port; new installs default to 8766.
+            port = prefs[Keys.SERVER_PORT] ?: 8766,
                 path = prefs[Keys.WS_PATH] ?: "/ws",
                 useWss = prefs[Keys.USE_WSS] ?: false,
                 buildingName = (prefs[Keys.BUILDING_NAME] ?: "ساختمان هوشمند رایان و رایمون")
