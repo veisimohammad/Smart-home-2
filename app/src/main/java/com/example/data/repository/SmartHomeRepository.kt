@@ -567,7 +567,13 @@ class SmartHomeRepository(
     }
 
     fun toggleRelay(channel: Int) {
-        if (channel !in 1..16) return
+        val activeCount = preferences.value.activeRelayCount.coerceIn(1, 16)
+        if (channel !in 1..activeCount) {
+            _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
+                "این کانال در پیکربندی فعلی غیرفعال است."
+            else "This relay channel is disabled in the current configuration."
+            return
+        }
         if (_authSession.value.isOfflinePreview) {
             _operationBannerMessage.value = if (preferences.value.language == AppLanguage.PERSIAN)
                 "حالت آفلاین فقط نمایشی است؛ فرمانی به کلید ارسال نشد."
@@ -599,26 +605,34 @@ class SmartHomeRepository(
 
         val action = if (turnOn) "ON" else "OFF"
         val commandId = "batch_${UUID.randomUUID()}"
+        val activeChannels = (1..preferences.value.activeRelayCount.coerceIn(1, 16)).toList()
         serverRelayStates.update { currentMap ->
             currentMap.mapValues { (ch, st) ->
-                activeChannelCommandIds[ch] = commandId
-                st.copy(isPending = true, pendingTargetState = turnOn, lastError = null)
+                if (ch in activeChannels) {
+                    activeChannelCommandIds[ch] = commandId
+                    st.copy(isPending = true, pendingTargetState = turnOn, lastError = null)
+                } else {
+                    st
+                }
             }
         }
 
         val sent = wsClient.sendMasterRelayCommand(commandId, action)
         if (!sent) {
-            restoreChannelsAfterFailure((1..16).toList(), if (isFa) "ارسال فرمان گروهی ناموفق بود." else "Failed to transmit master command.")
+            restoreChannelsAfterFailure(activeChannels, if (isFa) "ارسال فرمان گروهی ناموفق بود." else "Failed to transmit master command.")
             return
         }
 
         val timeoutJob = scope.launch {
             delay(6_000L)
-            val unresolved = serverRelayStates.value.filterValues { it.isPending }.keys.toList()
+            val unresolved = activeChannels.filter { channel ->
+                activeChannelCommandIds[channel] == commandId &&
+                    serverRelayStates.value[channel]?.isPending == true
+            }
             if (unresolved.isNotEmpty()) {
                 restoreChannelsAfterFailure(
                     unresolved,
-                    if (isFa) "پاسخ تایید سرور برای تمام کانال‌ها دریافت نشد." else "Server confirmation timeout for master command."
+                    if (isFa) "پاسخ تایید سرور برای تمام کانال‌های فعال دریافت نشد." else "Server confirmation timeout for active relay channels."
                 )
             }
         }
@@ -627,6 +641,10 @@ class SmartHomeRepository(
 
     private fun sendRelayCommandInternal(channel: Int, targetOn: Boolean) {
         val isFa = preferences.value.language == AppLanguage.PERSIAN
+        if (channel !in 1..preferences.value.activeRelayCount.coerceIn(1, 16)) {
+            _operationBannerMessage.value = if (isFa) "این کانال در پیکربندی فعلی غیرفعال است." else "This relay channel is disabled in the current configuration."
+            return
+        }
         if (_authSession.value.isOfflinePreview) {
             _operationBannerMessage.value = if (isFa) "حالت آفلاین فقط نمایشی است؛ فرمانی به رله ارسال نشد." else "Offline preview only; no relay command was sent."
             return
@@ -768,16 +786,21 @@ class SmartHomeRepository(
     }
 
     private suspend fun handleBatchCommandAck(msg: WsIncomingEnvelope) {
-        msg.id?.let { pendingCommandTimeouts.remove(it)?.cancel() }
-        val results = msg.results ?: return
+        val results = msg.results?.takeIf { it.isNotEmpty() } ?: return
+        val commandId = msg.id
+        if (commandId != null) pendingCommandTimeouts.remove(commandId)?.cancel()
         val isFa = preferences.value.language == AppLanguage.PERSIAN
         val now = System.currentTimeMillis()
         var failedCount = 0
+        var appliedCount = 0
 
         serverRelayStates.update { map ->
             val mutable = map.toMutableMap()
             results.forEach { res ->
+                val expectedCommandId = activeChannelCommandIds[res.channel]
+                if (commandId != null && expectedCommandId != commandId) return@forEach
                 activeChannelCommandIds.remove(res.channel)
+                appliedCount++
                 val prev = mutable[res.channel] ?: ConfirmedRelayState()
                 if (res.success) {
                     mutable[res.channel] = ConfirmedRelayState(
@@ -799,6 +822,8 @@ class SmartHomeRepository(
             }
             mutable
         }
+
+        if (appliedCount == 0) return
 
         if (failedCount > 0) {
             _operationBannerMessage.value = if (isFa) {
