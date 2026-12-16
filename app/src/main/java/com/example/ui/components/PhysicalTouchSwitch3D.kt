@@ -57,9 +57,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.ToggleableState
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -303,7 +307,23 @@ fun RelayWallSwitchCard(
                     .testTag("relay_switch_${relay.channel}")
                     .semantics(mergeDescendants = true) {
                         contentDescription = cdText
+                        stateDescription = stateLabel
                         role = Role.Switch
+                        toggleableState = when {
+                            isUnknown -> ToggleableState.Indeterminate
+                            isOn -> ToggleableState.On
+                            else -> ToggleableState.Off
+                        }
+                        // Expose the custom-drawn switch as an actionable control to TalkBack
+                        // and other accessibility services, not just as descriptive text.
+                        onClick(label = strings.toggleRelay) {
+                            if (relay.isPending) {
+                                false
+                            } else {
+                                onToggle()
+                                true
+                            }
+                        }
                     }
                     .pointerInput(relay.channel, relay.isPending) {
                         detectTapGestures(
