@@ -131,20 +131,20 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("تعداد کلیدهای فعال", style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
-                        Text("قابل تنظیم از ۱ تا ۱۶ کلید", style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                        Text(if (strings.isRtl) "تعداد کلیدهای فعال" else "Active switch count", style = MaterialTheme.typography.bodyMedium, color = smartColors.textPrimary)
+                        Text(if (strings.isRtl) "قابل تنظیم از ۱ تا ۱۶ کلید" else "Configurable from 1 to 16 switches", style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
                     }
                     Box {
                         OutlinedTextField(
                             value = preferences.activeRelayCount.toString(),
                             onValueChange = {},
                             readOnly = true,
-                            label = { Text("تعداد") },
+                            label = { Text(if (strings.isRtl) "تعداد" else "Count") },
                             singleLine = true,
                             modifier = Modifier.width(112.dp),
                             trailingIcon = {
                                 IconButton(onClick = { relayCountMenuExpanded = true }) {
-                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = "انتخاب تعداد کلید")
+                                    Icon(Icons.Rounded.ArrowDropDown, contentDescription = if (strings.isRtl) "انتخاب تعداد کلید" else "Select switch count")
                                 }
                             },
                         )
@@ -154,7 +154,7 @@ fun SettingsScreen(
                         ) {
                             (1..16).forEach { count ->
                                 DropdownMenuItem(
-                                    text = { Text("$count کلید") },
+                                    text = { Text(if (strings.isRtl) "$count کلید" else "$count switches") },
                                     onClick = {
                                         relayCountMenuExpanded = false
                                         onActiveRelayCountChange(count)

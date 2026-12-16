@@ -135,7 +135,7 @@ fun RelaysControlScreen(
                         // In Persian RTL layout, schedule is placed at the right edge.
                         TextButton(onClick = { showScheduleDialog = true }) {
                             Icon(Icons.Rounded.Schedule, contentDescription = null)
-                            Text("زمان‌بندی")
+                            Text(if (strings.isRtl) "زمان‌بندی" else "Schedules")
                         }
                         ConnectionStatusPill(status = connectionStatus)
                     }
@@ -325,16 +325,17 @@ private fun RelaySchedulesDialog(
     var channelMenuExpanded by remember { mutableStateOf(false) }
     var timeText by remember { mutableStateOf("08:00") }
     var showTimePicker by remember { mutableStateOf(false) }
-    val languageCode = if (LocalAppStrings.current.isRtl) "fa" else "en"
+    val strings = LocalAppStrings.current
+    val languageCode = if (strings.isRtl) "fa" else "en"
     var turnOn by remember { mutableStateOf(true) }
     var selectedDays by remember { mutableStateOf(setOf(0, 1, 2, 3, 4, 5, 6)) }
-    val dayLabels = listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه")
+    val dayLabels = if (strings.isRtl) listOf("دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه", "یکشنبه") else listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
     val validChannel = selectedChannel.takeIf { selected -> relays.any { it.channel == selected } }
     val validTime = Regex("^([01]?[0-9]|2[0-3]):[0-5][0-9]$").matches(timeText.trim())
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("زمان‌بندی مستقل کلید‌ها") },
+        title = { Text(if (strings.isRtl) "زمان‌بندی مستقل کلید‌ها" else "Individual switch schedules") },
         text = {
             Column(
                 modifier = Modifier
@@ -344,13 +345,13 @@ private fun RelaySchedulesDialog(
             ) {
                 if (!canEdit) {
                     Text(
-                        text = "برای مدیریت زمان‌بندی باید به سرور متصل باشید؛ در حالت آفلاین فقط نمایش برنامه فعال است.",
+                        text = if (strings.isRtl) "برای مدیریت زمان‌بندی باید به سرور متصل باشید؛ در حالت آفلاین فقط نمایش برنامه فعال است." else "Connect to the server to manage schedules. Offline mode is view-only.",
                         color = LocalSmartHomeColors.current.warning,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 if (schedules.isEmpty()) {
-                    Text("هنوز زمان‌بندی‌ای از سرور دریافت نشده است.")
+                    Text(if (strings.isRtl) "هنوز زمان‌بندی‌ای از سرور دریافت نشده است." else "No schedules have been received from the server yet.")
                 } else {
                     schedules.sortedWith(compareBy<RelaySchedule> { it.channel }.thenBy { it.time }).forEach { item ->
                         Row(
@@ -358,9 +359,9 @@ private fun RelaySchedulesDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            val relayName = relays.firstOrNull { it.channel == item.channel }?.customName ?: "کلید ${item.channel}"
+                            val relayName = relays.firstOrNull { it.channel == item.channel }?.customName ?: if (strings.isRtl) "کلید ${item.channel}" else "Switch ${item.channel}"
                             Column(modifier = Modifier.weight(1f)) {
-                                Text("$relayName • ${if (item.turnOn) "روشن" else "خاموش"} • ${item.time}")
+                                Text("$relayName • ${if (item.turnOn) strings.stateOn else strings.stateOff} • ${item.time}")
                                 Text(
                                     item.days.sorted().joinToString("، ") { dayLabels[it] },
                                     style = MaterialTheme.typography.bodySmall,
@@ -378,23 +379,23 @@ private fun RelaySchedulesDialog(
                                 onClick = { onDelete(item.scheduleId) },
                                 enabled = canEdit,
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = "حذف زمان‌بندی")
+                                Icon(Icons.Rounded.Delete, contentDescription = if (strings.isRtl) "حذف زمان‌بندی" else "Delete schedule")
                             }
                         }
                     }
                 }
-                Text("افزودن زمان‌بندی", style = MaterialTheme.typography.titleSmall)
+                Text(if (strings.isRtl) "افزودن زمان‌بندی" else "Add schedule", style = MaterialTheme.typography.titleSmall)
                 Box {
                     OutlinedTextField(
-                        value = relays.firstOrNull { it.channel == selectedChannel }?.let { "کلید ${it.channel} ـ ${it.customName}" } ?: "انتخاب کلید",
+                        value = relays.firstOrNull { it.channel == selectedChannel }?.let { if (strings.isRtl) "کلید ${it.channel} ـ ${it.customName}" else "Switch ${it.channel} — ${it.customName}" } ?: if (strings.isRtl) "انتخاب کلید" else "Select switch",
                         onValueChange = {},
                         readOnly = true,
-                        label = { Text("انتخاب کلید") },
+                        label = { Text(if (strings.isRtl) "انتخاب کلید" else "Select switch") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = { channelMenuExpanded = true }, enabled = canEdit) {
-                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = "نمایش فهرست کلیدها")
+                                Icon(Icons.Rounded.ArrowDropDown, contentDescription = if (strings.isRtl) "نمایش فهرست کلیدها" else "Show switch list")
                             }
                         },
                         enabled = canEdit,
@@ -405,7 +406,7 @@ private fun RelaySchedulesDialog(
                     ) {
                         relays.sortedBy { it.channel }.forEach { relay ->
                             DropdownMenuItem(
-                                text = { Text("کلید ${relay.channel} ـ ${relay.customName}") },
+                                text = { Text(if (strings.isRtl) "کلید ${relay.channel} ـ ${relay.customName}" else "Switch ${relay.channel} — ${relay.customName}") },
                                 onClick = {
                                     selectedChannel = relay.channel
                                     channelMenuExpanded = false
@@ -418,7 +419,7 @@ private fun RelaySchedulesDialog(
                     value = timeText,
                     onValueChange = {},
                     readOnly = true,
-                    label = { Text("ساعت اجرا") },
+                    label = { Text(if (strings.isRtl) "ساعت اجرا" else "Execution time") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     trailingIcon = {
@@ -426,18 +427,18 @@ private fun RelaySchedulesDialog(
                             onClick = { showTimePicker = true },
                             enabled = canEdit,
                         ) {
-                            Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت")
+                            Icon(Icons.Rounded.Schedule, contentDescription = if (strings.isRtl) "انتخاب ساعت" else "Select time")
                         }
                     },
                     enabled = canEdit,
                 )
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RadioButton(selected = turnOn, onClick = { turnOn = true }, enabled = canEdit)
-                    Text("روشن")
+                    Text(strings.stateOn)
                     RadioButton(selected = !turnOn, onClick = { turnOn = false }, enabled = canEdit)
-                    Text("خاموش")
+                    Text(strings.stateOff)
                 }
-                Text("روزهای تکرار")
+                Text(if (strings.isRtl) "روزهای تکرار" else "Repeat days")
                 dayLabels.forEachIndexed { index, label ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
@@ -451,7 +452,7 @@ private fun RelaySchedulesDialog(
                     }
                 }
                 Text(
-                    text = "هر زمان‌بندی یک فرمان مستقل روشن یا خاموش دارد. اجرا حتی با بسته بودن برنامه، توسط سرور انجام می‌شود.",
+                    text = if (strings.isRtl) "هر زمان‌بندی یک فرمان مستقل روشن یا خاموش دارد. اجرا حتی با بسته بودن برنامه، توسط سرور انجام می‌شود." else "Each schedule is an independent ON/OFF command executed by the server even when the app is closed.",
                     style = MaterialTheme.typography.bodySmall,
                     color = LocalSmartHomeColors.current.textSecondary,
                 )
@@ -474,10 +475,10 @@ private fun RelaySchedulesDialog(
                         )
                     )
                 },
-            ) { Text("ذخیره") }
+            ) { Text(strings.save) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("بستن") }
+            TextButton(onClick = onDismiss) { Text(if (strings.isRtl) "بستن" else "Close") }
         },
     )
 
