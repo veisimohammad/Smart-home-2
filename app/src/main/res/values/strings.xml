@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">SMART HOME</string>
+    <string name="app_subtitle">سیستم کنترل هوشمند ۱۶ کاناله</string>
+    <string name="notification_channel_id">smart_home_alerts</string>
+    <string name="notification_channel_name">هشدارهای خانه هوشمند</string>
+    <string name="notification_channel_desc">اعلان‌های وضعیت رله، سنسورها، امنیت و ارتباط سرور</string>
+    <string name="cd_app_logo">لوگوی خانه هوشمند</string>
+    <string name="cd_relay_switch">کلید لمسی کانال رله</string>
+    <string name="cd_back">بازگشت</string>
+    <string name="cd_settings">تنظیمات</string>
+</resources>

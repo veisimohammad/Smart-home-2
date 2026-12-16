@@ -1,0 +1,6 @@
+{
+  "name": "SMART HOME",
+  "description": "Premium 16-Channel Smart Home Control Application with 3D Physical Touch Switches and Raspberry Pi WebSocket Integration",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
