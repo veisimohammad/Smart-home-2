@@ -55,10 +55,20 @@ fun SecurityScreen(
 ) {
     val smartColors = LocalSmartHomeColors.current
     val strings = LocalAppStrings.current
-    var selectedHomeSensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
-    var selectedAwaySensorIds by remember(sensors.map { it.id }) { mutableStateOf(emptySet<String>()) }
+    var selectedHomeSensorIds by remember(sensors.map { it.id }, securityStatus.armHomeSensorIds) {
+        mutableStateOf(securityStatus.armHomeSensorIds.toSet())
+    }
+    var selectedAwaySensorIds by remember(sensors.map { it.id }, securityStatus.armAwaySensorIds) {
+        mutableStateOf(securityStatus.armAwaySensorIds.toSet())
+    }
 
     val isAdmin = authSession.role == UserRole.ADMIN || authSession.canManageSecurity
+    val homeSelectionReady = selectedHomeSensorIds.isNotEmpty() && selectedHomeSensorIds.all { id ->
+        sensors.any { it.id == id && it.isOnline }
+    }
+    val awaySelectionReady = selectedAwaySensorIds.isNotEmpty() && selectedAwaySensorIds.all { id ->
+        sensors.any { it.id == id && it.isOnline }
+    }
     val modeLabel = when {
         !securityStatus.isSynced -> strings.stateUnknown
         securityStatus.mode == SecurityArmMode.ARMED_HOME -> strings.modeArmedHome
@@ -143,7 +153,7 @@ fun SecurityScreen(
                         text = strings.armHome,
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.onState,
-                        enabled = isAdmin && selectedHomeSensorIds.isNotEmpty(),
+                        enabled = isAdmin && homeSelectionReady,
                         onClick = { onSecurityAction("ARM_HOME", selectedHomeSensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
@@ -153,7 +163,7 @@ fun SecurityScreen(
                         text = strings.armAway,
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.primaryAccent,
-                        enabled = isAdmin && selectedAwaySensorIds.isNotEmpty(),
+                        enabled = isAdmin && awaySelectionReady,
                         onClick = { onSecurityAction("ARM_AWAY", selectedAwaySensorIds.toList()) },
                         modifier = Modifier
                             .weight(1f)
@@ -181,7 +191,7 @@ fun SecurityScreen(
                         text = strings.acknowledgeAlarm,
                         icon = Icons.Rounded.CheckCircle,
                         accentColor = smartColors.error,
-                        enabled = isAdmin,
+                        enabled = isAdmin && securityStatus.activeAlerts.any { !it.acknowledged },
                         onClick = { onSecurityAction("ACK_ALARM", null) },
                         modifier = Modifier
                             .weight(1f)
@@ -237,14 +247,25 @@ fun SecurityScreen(
                     ) {
                         Checkbox(
                             checked = sensor.id in selectedHomeSensorIds,
+                            enabled = isAdmin,
                             onCheckedChange = { checked ->
                                 selectedHomeSensorIds = if (checked) selectedHomeSensorIds + sensor.id
                                 else selectedHomeSensorIds - sensor.id
                             },
+                            modifier = Modifier.testTag("security_home_sensor_${sensor.id}"),
                         )
                         Column {
                             Text(sensor.name, color = smartColors.textPrimary)
                             Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                            Text(
+                                text = if (sensor.isOnline) {
+                                    if (languageCode == "fa") "آنلاین" else "Online"
+                                } else {
+                                    if (languageCode == "fa") "آفلاین؛ مسلح‌سازی تا اتصال حسگر ممکن نیست" else "Offline; arming is unavailable until this sensor connects"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (sensor.isOnline) smartColors.onState else smartColors.warning,
+                            )
                         }
                     }
                 }
@@ -260,19 +281,32 @@ fun SecurityScreen(
                     ) {
                         Checkbox(
                             checked = sensor.id in selectedAwaySensorIds,
+                            enabled = isAdmin,
                             onCheckedChange = { checked ->
                                 selectedAwaySensorIds = if (checked) selectedAwaySensorIds + sensor.id
                                 else selectedAwaySensorIds - sensor.id
                             },
+                            modifier = Modifier.testTag("security_away_sensor_${sensor.id}"),
                         )
                         Column {
                             Text(sensor.name, color = smartColors.textPrimary)
                             Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
+                            Text(
+                                text = if (sensor.isOnline) {
+                                    if (languageCode == "fa") "آنلاین" else "Online"
+                                } else {
+                                    if (languageCode == "fa") "آفلاین؛ مسلح‌سازی تا اتصال حسگر ممکن نیست" else "Offline; arming is unavailable until this sensor connects"
+                                },
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (sensor.isOnline) smartColors.onState else smartColors.warning,
+                            )
                         }
                     }
                 }
                 Text(
-                    text = if (languageCode == "fa") "برای هر حالت دست‌کم یک حسگر انتخاب کنید." else "Select at least one sensor for each mode.",
+                    text = if (languageCode == "fa")
+                        "برای مسلح‌سازی، دست‌کم یک حسگر آنلاین در هر حالت انتخاب کنید."
+                    else "Select at least one online sensor for each mode before arming.",
                     style = MaterialTheme.typography.bodySmall,
                     color = smartColors.textMuted,
                 )
