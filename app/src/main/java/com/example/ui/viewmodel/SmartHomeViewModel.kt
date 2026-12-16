@@ -13,6 +13,7 @@ import com.example.domain.model.AppLanguage
 import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
 import com.example.domain.model.EventLogItem
+import com.example.domain.model.HardwareStatus
 import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.PowerTelemetry
 import com.example.domain.model.RelayChannel
@@ -32,7 +33,7 @@ import kotlinx.coroutines.launch
 
 class SmartHomeViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repository: SmartHomeRepository by lazy {
+    private val repositoryDelegate = lazy {
         val db = SmartHomeDatabase.getInstance(application)
         SmartHomeRepository(
             relayMetadataDao = db.relayMetadataDao(),
@@ -43,6 +44,7 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
             notifier = SmartHomeNotifier(application),
         )
     }
+    private val repository: SmartHomeRepository by repositoryDelegate
 
     val authSession: StateFlow<AuthSession> = repository.authSession
     val relays: StateFlow<List<RelayChannel>> = repository.relays
@@ -50,6 +52,7 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
     val securityStatus: StateFlow<SecurityStatus> = repository.securityStatus
     val sensors: StateFlow<List<SensorDevice>> = repository.sensors
     val powerTelemetry: StateFlow<PowerTelemetry> = repository.powerTelemetry
+    val hardwareStatus: StateFlow<HardwareStatus> = repository.hardwareStatus
     val users: StateFlow<List<UserAccount>> = repository.users
     val sceneProgress: StateFlow<SceneExecutionProgress?> = repository.sceneProgress
     val relaySchedules: StateFlow<List<RelaySchedule>> = repository.relaySchedules
@@ -186,5 +189,10 @@ class SmartHomeViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch {
             repository.updateNotificationPrefs(prefs)
         }
+    }
+
+    override fun onCleared() {
+        if (repositoryDelegate.isInitialized()) repository.close()
+        super.onCleared()
     }
 }
