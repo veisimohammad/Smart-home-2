@@ -189,7 +189,7 @@ fun ScenesScreen(
                             if (sceneProgress.failedChannels.isNotEmpty()) {
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
-                                    text = "${strings.sceneFailedChannels}: ${sceneProgress.failedChannels.joinToString(", ") { ch -> relays.firstOrNull { it.channel == ch }?.customName ?: "کانال $ch" }}",
+                                    text = "${strings.sceneFailedChannels}: ${sceneProgress.failedChannels.joinToString(", ") { ch -> relays.firstOrNull { it.channel == ch }?.customName ?: if (strings.isRtl) "کانال $ch" else "Channel $ch" }}",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = smartColors.error,
                                 )
@@ -248,14 +248,14 @@ fun ScenesScreen(
                                 )
                                 if (inactiveCount > 0) {
                                     Text(
-                                        text = "$inactiveCount فرمان مربوط به کانال غیرفعال ذخیره شده است.",
+                                        text = if (strings.isRtl) "$inactiveCount فرمان مربوط به کانال غیرفعال ذخیره شده است." else "$inactiveCount commands for inactive channels are saved.",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = smartColors.warning,
                                     )
                                 }
                                 scene.schedule?.takeIf { it.enabled }?.let { schedule ->
                                     Text(
-                                        text = "زمان‌بندی: ${schedule.startDate}، ${schedule.startTime} تا ${schedule.endTime} (پایان ${schedule.endDate})",
+                                        text = if (strings.isRtl) "زمان‌بندی: ${schedule.startDate}، ${schedule.startTime} تا ${schedule.endTime} (پایان ${schedule.endDate})" else "Schedule: ${schedule.startDate}, ${schedule.startTime}–${schedule.endTime} (ends ${schedule.endDate})",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = smartColors.primaryAccent,
                                     )
@@ -414,12 +414,12 @@ private fun SceneEditorDialog(
                     .sortedBy { it.key }
                 if (inactiveTargets.isNotEmpty()) {
                     Text(
-                        "فرمان‌های ذخیره‌شده برای کانال‌های غیرفعال",
+                        if (strings.isRtl) "فرمان‌های ذخیره‌شده برای کانال‌های غیرفعال" else "Saved commands for inactive channels",
                         style = MaterialTheme.typography.labelMedium,
                         color = smartColors.warning,
                     )
                     Text(
-                        "این فرمان‌ها حذف نمی‌شوند؛ تا زمانی که کانال دوباره فعال نشود، هنگام اجرای سناریو نادیده گرفته می‌شوند.",
+                        if (strings.isRtl) "این فرمان‌ها حذف نمی‌شوند؛ تا زمانی که کانال دوباره فعال نشود، هنگام اجرای سناریو نادیده گرفته می‌شوند." else "These commands are retained but ignored until the channel is active again.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.textSecondary,
                     )
@@ -430,7 +430,7 @@ private fun SceneEditorDialog(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                "کانال $channel (غیرفعال)",
+                                if (strings.isRtl) "کانال $channel (غیرفعال)" else "Channel $channel (inactive)",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = smartColors.textPrimary,
                                 modifier = Modifier.weight(1f),
@@ -453,7 +453,7 @@ private fun SceneEditorDialog(
                                     delayTexts.remove(channel)
                                 },
                             ) {
-                                Text("حذف")
+                                Text(if (strings.isRtl) "حذف" else "Delete")
                             }
                         }
                     }
@@ -498,7 +498,7 @@ private fun SceneEditorDialog(
                             OutlinedTextField(
                                 value = delayTexts[relay.channel] ?: "0",
                                 onValueChange = { delayTexts[relay.channel] = it.filter(Char::isDigit).take(5) },
-                                label = { Text("تاخیر اجرای این فرمان از شروع سناریو (ثانیه)") },
+                                label = { Text(if (strings.isRtl) "تاخیر اجرای این فرمان از شروع سناریو (ثانیه)" else "Delay from scene start (seconds)") },
                                 singleLine = true,
                                 modifier = Modifier.fillMaxWidth(),
                             )
@@ -506,24 +506,24 @@ private fun SceneEditorDialog(
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
-                Text("زمان‌بندی اجرای سناریو", style = MaterialTheme.typography.titleSmall, color = smartColors.primaryAccent)
+                Text(if (strings.isRtl) "زمان‌بندی اجرای سناریو" else "Scene schedule", style = MaterialTheme.typography.titleSmall, color = smartColors.primaryAccent)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(
                         checked = scheduleEnabled,
                         onCheckedChange = { scheduleEnabled = it },
                         enabled = canEditSchedule,
                     )
-                    Text("فعال‌سازی زمان‌بندی")
+                    Text(if (strings.isRtl) "فعال‌سازی زمان‌بندی" else "Enable schedule")
                 }
                 if (!canEditSchedule) {
                     Text(
-                        "در حالت پیش‌نمایش آفلاین، زمان‌بندی قابل تعریف نیست.",
+                        if (strings.isRtl) "در حالت پیش‌نمایش آفلاین، زمان‌بندی قابل تعریف نیست." else "Scheduling is unavailable in offline preview.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.warning,
                     )
                 } else if (!canSchedule) {
                     Text(
-                        "می‌توانید زمان‌بندی را تنظیم کنید؛ برای ذخیره نهایی باید اتصال سرور برقرار باشد.",
+                        if (strings.isRtl) "می‌توانید زمان‌بندی را تنظیم کنید؛ برای ذخیره نهایی باید اتصال سرور برقرار باشد." else "You can configure the schedule, but a server connection is required to save it.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.warning,
                     )
@@ -531,9 +531,9 @@ private fun SceneEditorDialog(
                 if (scheduleConnectionError) {
                     Text(
                         if (initial?.schedule?.enabled == true && !scheduleEnabled)
-                            "برای غیرفعال‌کردن زمان‌بندی فعال، اتصال به سرور ضروری است؛ پس از اتصال دوباره ذخیره کنید."
+                            if (strings.isRtl) "برای غیرفعال‌کردن زمان‌بندی فعال، اتصال به سرور ضروری است؛ پس از اتصال دوباره ذخیره کنید." else "A server connection is required to disable an active schedule. Reconnect and save again."
                         else
-                            "اتصال به سرور برقرار نیست؛ زمان‌بندی ذخیره نشد. پس از اتصال دوباره ذخیره کنید.",
+                            if (strings.isRtl) "اتصال به سرور برقرار نیست؛ زمان‌بندی ذخیره نشد. پس از اتصال دوباره ذخیره کنید." else "Server disconnected; schedule was not saved. Reconnect and try again.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.error,
                     )
@@ -548,7 +548,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = { showStartPicker = true }) {
-                                Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ شروع")
+                                Icon(Icons.Rounded.DateRange, contentDescription = if (strings.isRtl) "انتخاب تاریخ شروع" else "Select start date")
                             }
                         },
                     )
@@ -561,7 +561,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = { showTimePicker = true }) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت شروع")
+                                Icon(Icons.Rounded.Schedule, contentDescription = if (strings.isRtl) "انتخاب ساعت شروع" else "Select start time")
                             }
                         },
                     )
@@ -574,7 +574,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = { showEndTimePicker = true }) {
-                                Icon(Icons.Rounded.Schedule, contentDescription = "انتخاب ساعت پایان")
+                                Icon(Icons.Rounded.Schedule, contentDescription = if (strings.isRtl) "انتخاب ساعت پایان" else "Select end time")
                             }
                         },
                     )
@@ -587,7 +587,7 @@ private fun SceneEditorDialog(
                         modifier = Modifier.fillMaxWidth(),
                         trailingIcon = {
                             IconButton(onClick = { showEndPicker = true }) {
-                                Icon(Icons.Rounded.DateRange, contentDescription = "انتخاب تاریخ پایان")
+                                Icon(Icons.Rounded.DateRange, contentDescription = if (strings.isRtl) "انتخاب تاریخ پایان" else "Select end date")
                             }
                         },
                     )
@@ -604,7 +604,7 @@ private fun SceneEditorDialog(
                         }
                     }
                     Text(
-                        "سناریو فقط در ساعت شروع اجرا می‌شود؛ ساعت پایان فقط آخرین زمان مجاز بازه است و در آن هیچ فرمان خاموش/روشن‌کردنی اجرا نمی‌شود.",
+                        if (strings.isRtl) "سناریو فقط در ساعت شروع اجرا می‌شود؛ ساعت پایان فقط آخرین زمان مجاز بازه است و در آن هیچ فرمان خاموش/روشن‌کردنی اجرا نمی‌شود." else "The scene runs only at its start time. The end time is the latest allowed boundary; no commands run then.",
                         style = MaterialTheme.typography.bodySmall,
                         color = smartColors.textSecondary,
                     )

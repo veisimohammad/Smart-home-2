@@ -209,7 +209,7 @@ fun DashboardScreen(
                     DashboardStatCard(
                         title = strings.activeRelays,
                         value = if (languageCode == "fa") PersianCalendarUtil.toPersianDigits(activeRelayCount) else activeRelayCount.toString(),
-                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else "کلیدهای مستقل",
+                        subtitle = if (unconfirmedCount > 0) "${strings.unconfirmedRelays}: $unconfirmedCount" else if (strings.isRtl) "کلیدهای مستقل" else "Individual switches",
                         icon = Icons.Rounded.ToggleOn,
                         accent = smartColors.onState,
                         modifier = Modifier.weight(1f),
@@ -509,7 +509,7 @@ private fun QuickActionTile(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = smartColors.textPrimary,
-                maxLines = 1,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
