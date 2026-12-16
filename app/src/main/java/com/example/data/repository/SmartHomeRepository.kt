@@ -444,6 +444,7 @@ class SmartHomeRepository(
                             channel = dto.channel,
                         )
                     )
+                    eventLogDao.pruneOld(500)
                 }
                 "error" -> {
                     val errText = msg.error ?: "Server error"
@@ -1152,6 +1153,7 @@ class SmartHomeRepository(
                 )
             }
         )
+        eventLogDao.pruneOld(500)
     }
 
     suspend fun updateRelayMetadata(channel: Int, customName: String, icon: RelayIconType) {
@@ -1610,6 +1612,7 @@ class SmartHomeRepository(
                 channel = channel,
             )
         )
+        eventLogDao.pruneOld(500)
     }
 
     private fun com.example.data.remote.WsSensorDto.toDomain() = SensorDevice(

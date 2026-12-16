@@ -53,6 +53,9 @@ interface EventLogDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(logs: List<EventLogEntity>)
 
+    @Query("DELETE FROM event_logs WHERE id NOT IN (SELECT id FROM event_logs ORDER BY timestamp DESC LIMIT :keepCount)")
+    suspend fun pruneOld(keepCount: Int)
+
     @Query("DELETE FROM event_logs")
     suspend fun clearAll()
 }

@@ -106,13 +106,15 @@ fun ScenesScreen(
     Scaffold(
         containerColor = Color.Transparent,
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = { creatingNew = true },
-                containerColor = smartColors.primaryAccent,
-                contentColor = smartColors.primaryBg,
-                modifier = Modifier.testTag("add_scene_fab"),
-            ) {
-                Icon(Icons.Rounded.Add, contentDescription = strings.createScene)
+            if (authSession.role.key != "guest") {
+                FloatingActionButton(
+                    onClick = { creatingNew = true },
+                    containerColor = smartColors.primaryAccent,
+                    contentColor = smartColors.primaryBg,
+                    modifier = Modifier.testTag("add_scene_fab"),
+                ) {
+                    Icon(Icons.Rounded.Add, contentDescription = strings.createScene)
+                }
             }
         },
     ) { innerPadding ->
@@ -264,15 +266,17 @@ fun ScenesScreen(
                         }
 
                         Row {
-                            IconButton(
-                                onClick = { editingScene = scene },
-                                modifier = Modifier.minimumInteractiveComponentSize(),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = strings.editScene,
-                                    tint = smartColors.textSecondary,
-                                )
+                            if (authSession.role.key != "guest") {
+                                IconButton(
+                                    onClick = { editingScene = scene },
+                                    modifier = Modifier.minimumInteractiveComponentSize(),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = strings.editScene,
+                                        tint = smartColors.textSecondary,
+                                    )
+                                }
                             }
                             if (authSession.role.key == "admin") {
                                 IconButton(
@@ -291,15 +295,17 @@ fun ScenesScreen(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    Physical3DActionButton(
-                        text = strings.executeScene,
-                        icon = Icons.Rounded.PlayArrow,
-                        accentColor = smartColors.onState,
-                        onClick = { onExecuteScene(scene) },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("execute_scene_${scene.id}"),
-                    )
+                    if (authSession.role.key != "guest") {
+                        Physical3DActionButton(
+                            text = strings.executeScene,
+                            icon = Icons.Rounded.PlayArrow,
+                            accentColor = smartColors.onState,
+                            onClick = { onExecuteScene(scene) },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("execute_scene_${scene.id}"),
+                        )
+                    }
                 }
             }
         }
