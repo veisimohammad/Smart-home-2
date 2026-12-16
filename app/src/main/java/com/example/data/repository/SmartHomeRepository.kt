@@ -17,6 +17,7 @@ import com.example.domain.model.AuthSession
 import com.example.domain.model.ConnectionStatus
 import com.example.domain.model.EventLogItem
 import com.example.domain.model.EventType
+import com.example.domain.model.HardwareStatus
 import com.example.domain.model.NotificationPrefs
 import com.example.domain.model.PowerTelemetry
 import com.example.domain.model.RelayChannel
@@ -100,6 +101,9 @@ class SmartHomeRepository(
 
     private val _powerTelemetry = MutableStateFlow(PowerTelemetry())
     val powerTelemetry: StateFlow<PowerTelemetry> = _powerTelemetry.asStateFlow()
+
+    private val _hardwareStatus = MutableStateFlow(HardwareStatus())
+    val hardwareStatus: StateFlow<HardwareStatus> = _hardwareStatus.asStateFlow()
 
     private val _users = MutableStateFlow<List<UserAccount>>(emptyList())
     val users: StateFlow<List<UserAccount>> = _users.asStateFlow()
@@ -469,6 +473,7 @@ class SmartHomeRepository(
         _sensors.value = emptyList()
         _securityStatus.value = SecurityStatus()
         _powerTelemetry.value = PowerTelemetry()
+        _hardwareStatus.value = HardwareStatus()
         _users.value = emptyList()
         _relaySchedules.value = emptyList()
         _sceneProgress.value = null
@@ -619,6 +624,7 @@ class SmartHomeRepository(
         _sensors.value = emptyList()
         _securityStatus.value = SecurityStatus()
         _powerTelemetry.value = PowerTelemetry()
+        _hardwareStatus.value = HardwareStatus()
         _users.value = emptyList()
         _sceneProgress.value = null
         _relaySchedules.value = emptyList()
@@ -793,6 +799,7 @@ class SmartHomeRepository(
     }
 
     private suspend fun handleCommandAck(msg: WsIncomingEnvelope) {
+        msg.simulated?.let(::updateHardwareSimulation)
         val cmdId = msg.id
         if (cmdId != null) {
             pendingCommandTimeouts.remove(cmdId)?.cancel()
@@ -846,6 +853,7 @@ class SmartHomeRepository(
 
     private suspend fun handleBatchCommandAck(msg: WsIncomingEnvelope) {
         val results = msg.results?.takeIf { it.isNotEmpty() } ?: return
+        results.firstOrNull { it.simulated != null }?.simulated?.let(::updateHardwareSimulation)
         val commandId = msg.id
         if (commandId != null) pendingCommandTimeouts.remove(commandId)?.cancel()
         val isFa = preferences.value.language == AppLanguage.PERSIAN
@@ -900,6 +908,7 @@ class SmartHomeRepository(
     }
 
     private fun handleRelayUpdate(msg: WsIncomingEnvelope) {
+        msg.simulated?.let(::updateHardwareSimulation)
         val ch = msg.channel ?: return
         val stateStr = msg.state ?: return
         val confirmed = stateStr.equals("ON", ignoreCase = true)
@@ -914,6 +923,15 @@ class SmartHomeRepository(
                 lastError = null,
                 isSynced = true,
             ))
+        }
+    }
+
+    private fun updateHardwareSimulation(simulated: Boolean) {
+        _hardwareStatus.update { current ->
+            current.copy(
+                mode = if (simulated) "simulation" else "hardware",
+                isSimulation = simulated,
+            )
         }
     }
 
@@ -934,6 +952,13 @@ class SmartHomeRepository(
 
     private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
         msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
+        msg.hardware?.let { hardware ->
+            _hardwareStatus.value = HardwareStatus(
+                mode = hardware.mode,
+                isSimulation = hardware.simulation ?: hardware.mode.equals("simulation", ignoreCase = true),
+                gpioAvailable = hardware.gpio_available,
+            )
+        }
         msg.relays?.let { dtoList ->
             val now = System.currentTimeMillis()
             serverRelayStates.update { map ->
