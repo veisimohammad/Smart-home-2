@@ -115,6 +115,29 @@ async def scenario():
         admin = await websockets.connect(srv.url)
         res, ch = await login(admin, "admin", "legacy-admin-pass")
         check("legacy admin logs in with the SAME old password (challenge says 100k)", res["success"] and ch["iterations"] == OLD)
+        admin_token = res.get("session_token")
+        check("successful login issues a session ticket", isinstance(admin_token, str) and len(admin_token) >= 32)
+
+        resumed = await websockets.connect(srv.url)
+        resume_result = await rpc(
+            resumed,
+            {"type": "auth_resume", "id": "resume-1", "session_token": admin_token},
+            "auth_resume_result",
+        )
+        check("a reconnect can resume the authenticated session", resume_result.get("success") is True)
+        resumed_status = await rpc(resumed, {"type": "status_request", "id": "resumed-status"}, "status_response")
+        check("resumed session can request protected status", resumed_status.get("type") == "status_response")
+        logout_result = await rpc(resumed, {"type": "logout"}, "logout_result")
+        check("logout revokes the session ticket", logout_result.get("success") is True)
+        rejected_resume = await websockets.connect(srv.url)
+        rejected = await rpc(
+            rejected_resume,
+            {"type": "auth_resume", "id": "resume-2", "session_token": admin_token},
+            "auth_resume_result",
+        )
+        check("a logged-out session ticket cannot be reused", rejected.get("success") is False)
+        await resumed.close()
+        await rejected_resume.close()
 
         listing = await user_cmd(admin, action="LIST")
         leaked = [k for u in listing["users"] for k in u if k in ("password_hash", "salt", "password_iterations", "password")]
