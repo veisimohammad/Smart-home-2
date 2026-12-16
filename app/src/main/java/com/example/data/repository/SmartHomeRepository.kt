@@ -631,6 +631,16 @@ class SmartHomeRepository(
         _authSession.value = AuthSession()
     }
 
+    fun close() {
+        pendingSceneExecutionTimeout?.cancel()
+        pendingSceneExecutionTimeout = null
+        pendingCommandTimeouts.values.forEach { it.cancel() }
+        pendingCommandTimeouts.clear()
+        activeChannelCommandIds.clear()
+        wsClient.close()
+        scope.coroutineContext[Job]?.cancel()
+    }
+
     fun toggleRelay(channel: Int) {
         val activeCount = preferences.value.activeRelayCount.coerceIn(1, 16)
         if (channel !in 1..activeCount) {
