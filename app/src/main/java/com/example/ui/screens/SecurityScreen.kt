@@ -18,10 +18,12 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -61,6 +63,7 @@ fun SecurityScreen(
     var selectedAwaySensorIds by remember(sensors.map { it.id }, securityStatus.armAwaySensorIds) {
         mutableStateOf(securityStatus.armAwaySensorIds.toSet())
     }
+    var pendingSecurityAction by remember { mutableStateOf<Pair<String, List<String>?>?>(null) }
 
     val isAdmin = authSession.role == UserRole.ADMIN || authSession.canManageSecurity
     val homeSelectionReady = selectedHomeSensorIds.isNotEmpty() && selectedHomeSensorIds.all { id ->
@@ -154,7 +157,7 @@ fun SecurityScreen(
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.onState,
                         enabled = isAdmin && homeSelectionReady,
-                        onClick = { onSecurityAction("ARM_HOME", selectedHomeSensorIds.toList()) },
+                        onClick = { pendingSecurityAction = "ARM_HOME" to selectedHomeSensorIds.toList() },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_home"),
@@ -164,7 +167,7 @@ fun SecurityScreen(
                         icon = Icons.Rounded.Lock,
                         accentColor = smartColors.primaryAccent,
                         enabled = isAdmin && awaySelectionReady,
-                        onClick = { onSecurityAction("ARM_AWAY", selectedAwaySensorIds.toList()) },
+                        onClick = { pendingSecurityAction = "ARM_AWAY" to selectedAwaySensorIds.toList() },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_arm_away"),
@@ -182,7 +185,7 @@ fun SecurityScreen(
                         icon = Icons.Rounded.LockOpen,
                         accentColor = smartColors.warning,
                         enabled = isAdmin,
-                        onClick = { onSecurityAction("DISARM", null) },
+                        onClick = { pendingSecurityAction = "DISARM" to null },
                         modifier = Modifier
                             .weight(1f)
                             .testTag("security_disarm"),
@@ -236,7 +239,7 @@ fun SecurityScreen(
         item {
             GlassmorphicCard {
                 Text(
-                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت حضور در منزل" else "Sensors for Home mode",
+                    text = strings.securityHomeSensorsTitle,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = smartColors.textPrimary,
                 )
@@ -259,9 +262,9 @@ fun SecurityScreen(
                             Text(sensor.location, style = MaterialTheme.typography.bodySmall, color = smartColors.textSecondary)
                             Text(
                                 text = if (sensor.isOnline) {
-                                    if (languageCode == "fa") "آنلاین" else "Online"
+                                    strings.sensorOnline
                                 } else {
-                                    if (languageCode == "fa") "آفلاین؛ مسلح‌سازی تا اتصال حسگر ممکن نیست" else "Offline; arming is unavailable until this sensor connects"
+                                    strings.sensorOfflineArmingBlocked
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (sensor.isOnline) smartColors.onState else smartColors.warning,
@@ -270,7 +273,7 @@ fun SecurityScreen(
                     }
                 }
                 Text(
-                    text = if (languageCode == "fa") "انتخاب حسگرهای حالت خروج از منزل" else "Sensors for Away mode",
+                    text = strings.securityAwaySensorsTitle,
                     style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
                     color = smartColors.textPrimary,
                 )
@@ -304,9 +307,7 @@ fun SecurityScreen(
                     }
                 }
                 Text(
-                    text = if (languageCode == "fa")
-                        "برای مسلح‌سازی، دست‌کم یک حسگر آنلاین در هر حالت انتخاب کنید."
-                    else "Select at least one online sensor for each mode before arming.",
+                    text = strings.selectOnlineSensorForEachMode,
                     style = MaterialTheme.typography.bodySmall,
                     color = smartColors.textMuted,
                 )
@@ -349,6 +350,32 @@ fun SecurityScreen(
                 AlertRowCard(alert = alert, languageCode = languageCode, isActive = false)
             }
         }
+    }
+
+    pendingSecurityAction?.let { (action, sensorIds) ->
+        val message = when (action) {
+            "ARM_HOME" -> strings.confirmArmHomeMessage
+            "ARM_AWAY" -> strings.confirmArmAwayMessage
+            else -> strings.confirmDisarmMessage
+        }
+        AlertDialog(
+            onDismissRequest = { pendingSecurityAction = null },
+            title = { Text(strings.confirmSecurityActionTitle) },
+            text = { Text(message) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingSecurityAction = null
+                        onSecurityAction(action, sensorIds)
+                    },
+                ) { Text(strings.confirm) }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingSecurityAction = null }) {
+                    Text(strings.cancel)
+                }
+            },
+        )
     }
 }
 

@@ -115,11 +115,9 @@ fun DashboardScreen(
 
         val hardwareWarning = when {
             hardwareStatus.isSimulation == true ->
-                if (languageCode == "fa") "حالت شبیه‌سازی فعال است؛ فرمان‌ها به رله‌های فیزیکی ارسال نمی‌شوند."
-                else "Simulation mode is active; commands are not being sent to physical relays."
+                strings.hardwareSimulationWarning
             hardwareStatus.mode.equals("hardware", ignoreCase = true) && hardwareStatus.gpioAvailable == false ->
-                if (languageCode == "fa") "حالت سخت‌افزار فعال است، اما دسترسی GPIO در دسترس نیست."
-                else "Hardware mode is active, but GPIO access is unavailable."
+                strings.hardwareGpioUnavailableWarning
             else -> null
         }
         if (hardwareWarning != null) {
