@@ -9,6 +9,8 @@
 - Channels above the configured active relay count are forced OFF during state recovery and before a successful reduction of the active count.
 - Relay state transitions from manual commands, scenes, and schedulers are serialized through a shared asynchronous lock.
 - TLS configuration rejects a certificate/key half-configuration.
+- Login throttling survives server restarts while storing only a digest of the client identity.
+- Server startup fails closed if a persisted relay cannot be restored or an inactive channel cannot be forced OFF.
 - Unknown security actions and malformed JSON payloads are rejected.
 - Scene deletion is administrator-only.
 - Release Android builds reject insecure `ws://` server configurations.

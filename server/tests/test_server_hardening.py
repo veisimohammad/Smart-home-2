@@ -105,3 +105,21 @@ def test_persistent_recovery_never_restores_inactive_relays_on(tmp_path):
     assert persisted_states[3] == "OFF"
     assert persisted_states[16] == "OFF"
     assert persisted["security"]["mode"] == "armed_home"
+
+
+def test_login_rate_limit_survives_server_restart_without_persisting_raw_identity(tmp_path):
+    server = load_server_module(tmp_path)
+
+    class FakeWebSocket:
+        remote_address = ("203.0.113.10", 12345)
+
+    key = server.login_failure_key(FakeWebSocket(), "Admin")
+    assert len(key) == 64
+    assert "203.0.113.10" not in key
+    for _ in range(5):
+        server.record_login_failure(key)
+    assert server.login_is_rate_limited(key)
+
+    restarted = server.SmartHomeServerState()
+    server.state = restarted
+    assert server.login_is_rate_limited(key)

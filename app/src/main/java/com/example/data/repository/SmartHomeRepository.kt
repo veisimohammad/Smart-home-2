@@ -965,6 +965,7 @@ class SmartHomeRepository(
     }
 
     private suspend fun applyFullStatus(msg: WsIncomingEnvelope) {
+        val syncTimestamp = System.currentTimeMillis()
         msg.active_relay_count?.let { settingsDataStore.updateActiveRelayCount(it.coerceIn(1, 16)) }
         msg.hardware?.let { hardware ->
             _hardwareStatus.value = HardwareStatus(
@@ -974,7 +975,7 @@ class SmartHomeRepository(
             )
         }
         msg.relays?.let { dtoList ->
-            val now = System.currentTimeMillis()
+            val now = syncTimestamp
             serverRelayStates.update { map ->
                 val mutable = map.toMutableMap()
                 dtoList.forEach { dto ->
@@ -1023,7 +1024,7 @@ class SmartHomeRepository(
                     iconKey = dto.icon,
                     targets = targets,
                     isBuiltIn = existingScenes[dto.scene_id]?.isBuiltIn ?: false,
-                    updatedAt = dto.updated_at ?: now,
+                    updatedAt = dto.updated_at ?: syncTimestamp,
                     commandDelaysSeconds = dto.command_delays_seconds.mapNotNull { (key, value) ->
                         key.toIntOrNull()?.let { it to value.coerceAtLeast(0) }
                     }.toMap(),

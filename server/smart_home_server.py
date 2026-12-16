@@ -38,6 +38,7 @@ SCENES_FILE = DATA_DIR / "scenes.json"
 LOGS_FILE = DATA_DIR / "event_logs.json"
 RELAY_SCHEDULES_FILE = DATA_DIR / "relay_schedules.json"
 SERVER_SETTINGS_FILE = DATA_DIR / "server_settings.json"
+LOGIN_FAILURES_FILE = DATA_DIR / "login_failures.json"
 
 # Safe default BCM mapping: excludes I2C (2/3), SPI (7-11), and UART (14/15).
 DEFAULT_RELAY_GPIO_PINS: Dict[int, int] = {
@@ -260,14 +261,16 @@ class SmartHomeServerState:
                     continue
                 if ch <= self.active_relay_count:
                     turn_on = item.get("state") == "ON"
-                    self.driver.apply(ch, turn_on)
+                    if not self.driver.apply(ch, turn_on):
+                        raise RuntimeError(f"Unable to safely restore relay channel {ch}; refusing server startup.")
                     self.relays[ch] = {
                         "channel": ch,
                         "state": "ON" if turn_on else "OFF",
                         "updated_at": int(item.get("updated_at") or time.time() * 1000),
                     }
                 else:
-                    self.driver.apply(ch, False)
+                    if not self.driver.apply(ch, False):
+                        raise RuntimeError(f"Unable to force inactive relay channel {ch} OFF; refusing server startup.")
                     self.relays[ch] = {
                         "channel": ch,
                         "state": "OFF",
@@ -324,6 +327,26 @@ class SmartHomeServerState:
             }
             write_json_atomic(USERS_FILE, self.users)
 
+        if LOGIN_FAILURES_FILE.exists():
+            try:
+                loaded_failures = json.loads(LOGIN_FAILURES_FILE.read_text(encoding="utf-8"))
+                if isinstance(loaded_failures, dict):
+                    now = time.time()
+                    for key, record in loaded_failures.items():
+                        if not isinstance(record, dict):
+                            continue
+                        attempts = [
+                            float(value) for value in record.get("attempts", [])
+                            if now - float(value) < 300
+                        ]
+                        locked_until = float(record.get("locked_until", 0) or 0)
+                        if attempts or locked_until > now:
+                            self.login_failures[str(key)] = {
+                                "attempts": attempts,
+                                "locked_until": locked_until,
+                            }
+            except (OSError, ValueError, TypeError):
+                self.login_failures = {}
         if LOGS_FILE.exists():
             self.logs = json.loads(LOGS_FILE.read_text(encoding="utf-8"))
         if SCENES_FILE.exists():
@@ -451,7 +474,8 @@ async def revoke_user_sessions(user_id: str, reason: str) -> None:
 def login_failure_key(ws: Any, username: str) -> str:
     remote = getattr(ws, "remote_address", None)
     ip = str(remote[0]) if isinstance(remote, tuple) and remote else "unknown"
-    return f"{ip}:{username.casefold()}"
+    # Persist only a digest, not raw client IP addresses or usernames.
+    return hashlib.sha256(f"{ip}:{username.casefold()}".encode("utf-8")).hexdigest()
 
 
 def login_is_rate_limited(key: str) -> bool:
@@ -461,6 +485,12 @@ def login_is_rate_limited(key: str) -> bool:
 
 def record_login_failure(key: str) -> None:
     now = time.time()
+    for old_key, old_record in list(state.login_failures.items()):
+        recent = [float(value) for value in old_record.get("attempts", []) if now - float(value) < 300]
+        if not recent and float(old_record.get("locked_until", 0) or 0) <= now:
+            state.login_failures.pop(old_key, None)
+        else:
+            old_record["attempts"] = recent
     record = state.login_failures.setdefault(key, {"attempts": [], "locked_until": 0})
     attempts = [float(value) for value in record.get("attempts", []) if now - float(value) < 300]
     attempts.append(now)
@@ -468,10 +498,12 @@ def record_login_failure(key: str) -> None:
     if len(attempts) >= 5:
         record["locked_until"] = now + 60
         record["attempts"] = []
+    write_json_atomic(LOGIN_FAILURES_FILE, state.login_failures)
 
 
 def clear_login_failures(key: str) -> None:
-    state.login_failures.pop(key, None)
+    if state.login_failures.pop(key, None) is not None:
+        write_json_atomic(LOGIN_FAILURES_FILE, state.login_failures)
 
 
 async def execute_scene_for_client(
