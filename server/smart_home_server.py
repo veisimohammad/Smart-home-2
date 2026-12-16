@@ -1016,7 +1016,9 @@ async def handle_client(ws: Any) -> None:
                     continue
                 act = str(msg.get("action") or "").upper()
                 user_error = None
-                if act == "CREATE":
+                if act == "LIST":
+                    pass
+                elif act == "CREATE":
                     uname = str(msg.get("username") or "").strip()
                     display_name = str(msg.get("display_name") or uname).strip()
                     u_role = str(msg.get("role") or "user").lower()
