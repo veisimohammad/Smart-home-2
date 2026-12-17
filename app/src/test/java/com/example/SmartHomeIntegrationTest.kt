@@ -34,7 +34,7 @@ class SmartHomeIntegrationTest {
     @get:Rule
     val composeTestRule = createComposeRule()
 
-    @Test
+    @Test(timeout = 90_000L)
     fun `repository seeds 16 relays and 6 scenes and never confirms offline toggle`() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = Room.inMemoryDatabaseBuilder(context, SmartHomeDatabase::class.java)
@@ -73,7 +73,7 @@ class SmartHomeIntegrationTest {
         }
     }
 
-    @Test
+    @Test(timeout = 90_000L)
     fun `login screen renders username before password and opens offline preview relays`() {
         composeTestRule.setContent {
             SmartHomeApp()
