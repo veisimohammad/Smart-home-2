@@ -20,6 +20,7 @@ jobs:
   build:
     name: Build Debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 20
 
     steps:
       - name: Checkout source
@@ -49,7 +50,7 @@ jobs:
       - name: Run Android unit and integration tests
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon testDebugUnitTest
+          ./gradlew --no-daemon --console=plain --info testDebugUnitTest
 
       - name: Build Debug APK
         run: ./gradlew --no-daemon assembleDebug
